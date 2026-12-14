@@ -39,18 +39,32 @@ function thresholdSession(
 ): Workout | null {
   const easyPace = (zones.easy.min + zones.easy.max) / 2;
   const warmup = Math.ceil(10 / easyPace * 4) / 4;
-  // Reserve recovery space before selecting work; never take it from warm-up.
-  const work = floorMiles(Math.min(target, distanceBudget - 2 * warmup - 0.75));
-  if (work < 0.5) return null;
   const maxRep = floorMiles(Math.min(2, 15 / zones.threshold));
-  if (maxRep < 0.25) return null;
-  const reps = Math.max(Math.min(3, Math.floor(work / 0.5)), Math.ceil(work / maxRep));
-  const repDistance = floorMiles(work / reps);
-  const rest = Math.round(repDistance * zones.threshold * 60 / 5);
-  const recovery = Math.round((reps - 1) * rest / 60 / zones.recovery * 4) / 4;
-  const total = 2 * warmup + reps * repDistance + recovery;
-  if (total > distanceBudget) return thresholdSession(week, index, work - 0.25, distanceBudget, zones, power);
-  return WorkoutLibrary.createThresholdIntervals(week, index, total, reps, repDistance, rest, zones, power);
+  const maxWork = floorMiles(Math.min(target, distanceBudget - 2 * warmup));
+  if (maxRep < 0.25 || maxWork < 0.5) return null;
+  // Search feasible equal, quarter-mile reps instead of always choosing three
+  // and flooring each one (e.g. 2 mi became 3 x 0.5, losing 25% of Q2 work).
+  // Maximize prescribed work first; prefer the familiar three reps on ties.
+  let best: { reps: number; distance: number; work: number; rest: number; recovery: number } | null = null;
+  const minRep = maxWork >= 1 ? 0.5 : 0.25;
+  for (let repDistance = floorMiles(Math.min(maxRep, maxWork / 2)); repDistance >= minRep; repDistance -= 0.25) {
+    const rest = Math.round(repDistance * zones.threshold * 60 / 5);
+    for (let reps = 2; reps <= Math.floor(maxWork / repDistance); reps++) {
+      const work = reps * repDistance;
+      const recovery = Math.round((reps - 1) * rest / 60 / zones.recovery * 4) / 4;
+      if (2 * warmup + work + recovery > distanceBudget) continue;
+      if (!best || work > best.work ||
+          (work === best.work && Math.abs(reps - 3) < Math.abs(best.reps - 3))) {
+        best = { reps, distance: repDistance, work, rest, recovery };
+      }
+    }
+  }
+  if (!best) return null;
+  // Q2's budget includes aerobic bookends, not extra threshold work. Use that
+  // room before a separate easy double, while keeping each bookend <=30 min.
+  const maxBookend = floorMiles(30 / easyPace);
+  const total = floorMiles(Math.min(distanceBudget, best.work + best.recovery + 2 * maxBookend));
+  return WorkoutLibrary.createThresholdIntervals(week, index, total, best.reps, best.distance, best.rest, zones, power);
 }
 
 function intervalSession(

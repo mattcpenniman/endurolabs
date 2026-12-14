@@ -25,6 +25,67 @@ function miles(workout: Workout, type: string): number {
 }
 
 describe("documented marathon prescriptions", () => {
+  it("prioritizes Newport week 7's threshold session over its easy double", () => {
+    const plan = generatePlan(profile());
+    const week = plan.weeks[6];
+    const tuesday = week.days.find((day) => day.dayOfWeek === "Tuesday")!;
+    const primary = tuesday.workout!;
+    expect(primary.type).toBe("threshold");
+    expect(primary.segments.find((segment) => segment.type === "threshold"))
+      .toMatchObject({ repetitions: 2, distance: 1 });
+    expect(primary.totalDistance).toBe(7.75);
+    expect(tuesday.secondaryWorkout!.totalDistance).toBe(4);
+    expect(week.totalMileage).toBe(64);
+    expect(week.intensityDistribution.threshold).toBe(3.75);
+    expect(week.days.reduce((sum, day) => sum + day.plannedMileage, 0)).toBe(64);
+  });
+
+  it.each([1, 1.5, 2, 2.25, 2.5, 3, 3.5, 3.75, 4])(
+    "does not discard feasible threshold work when splitting %s miles into equal reps", (target) => {
+      const zones = calculatePaceZones(profile());
+      const result = buildMarathonSessions({ week: 9, weeksBeforeRace: 15, weeklyMileage: 80,
+        longRunMiles: 20, secondSessionBudget: 12, isDownWeek: true, allowQuality: true,
+        targets: { easy: 80 - target, marathon: 0, threshold: target, vo2: 0 }, paceZones: zones });
+      const workout = result.keyWorkout!;
+      expect(miles(workout, "threshold")).toBe(target);
+      expect(workout.totalDistance).toBeLessThanOrEqual(12);
+      const rep = workout.segments.find((segment) => segment.type === "threshold")!;
+      expect(rep.distance! * rep.pace!).toBeLessThanOrEqual(15);
+      for (const segment of [workout.segments[0], workout.segments.at(-1)!]) {
+        expect(segment.distance! * segment.pace!).toBeGreaterThanOrEqual(10);
+        expect(segment.distance! * segment.pace!).toBeLessThanOrEqual(30);
+      }
+    }
+  );
+
+  it.each([[2.75, 2.5], [3.25, 3], [4.25, 4]])(
+    "rounds %s miles down only when useful equal reps cannot retain the full target", (target, expected) => {
+      const plan = generatePlan(profile());
+      const result = buildMarathonSessions({ week: 9, weeksBeforeRace: 15, weeklyMileage: 80,
+        longRunMiles: 20, secondSessionBudget: 12, isDownWeek: true, allowQuality: true,
+        targets: { easy: 80 - target, marathon: 0, threshold: target, vo2: 0 }, paceZones: plan.paceZones });
+      const workout = result.keyWorkout!;
+      expect(miles(workout, "threshold")).toBe(expected);
+      // Do not manufacture many tiny reps just to consume a quarter-mile remainder.
+      expect(workout.segments.find((segment) => segment.type === "threshold")!.distance).toBeGreaterThanOrEqual(0.5);
+    }
+  );
+
+  it.each([3, 3.5, 4, 5, 6])("fits threshold work and both bookends inside a %s-mile Q2 budget", (budget) => {
+    const zones = calculatePaceZones(profile());
+    const result = buildMarathonSessions({ week: 9, weeksBeforeRace: 15, weeklyMileage: 80,
+      longRunMiles: 20, secondSessionBudget: budget, isDownWeek: true, allowQuality: true,
+      targets: { easy: 76, marathon: 0, threshold: 4, vo2: 0 }, paceZones: zones });
+    expect(result.keyWorkout).not.toBeNull();
+    const workout = result.keyWorkout!;
+    expect(workout.totalDistance).toBeLessThanOrEqual(budget);
+    expect(miles(workout, "threshold")).toBeLessThanOrEqual(4);
+    for (const segment of [workout.segments[0], workout.segments.at(-1)!]) {
+      expect(segment.distance! * segment.pace!).toBeGreaterThanOrEqual(10);
+      expect(segment.distance! * segment.pace!).toBeLessThanOrEqual(30);
+    }
+  });
+
   it("passes the fresh Newport quality audit with only the documented prose-stride prompts", () => {
     const input = profile({ raceName: "Newport Marathon 2027", maxHeartRate: 185,
       restingHeartRate: 60, expectedRaceTempF: 50, racePacingStrategy: "negative" });
