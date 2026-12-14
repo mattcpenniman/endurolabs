@@ -133,6 +133,39 @@ npm test -- src/test/marathon-sessions.test.ts src/test/plan-generator.test.ts s
 npx tsc --noEmit
 ```
 
+## Week 7 Q2/double formula correction (VEC-2460)
+
+The runner identified Tuesday's quality run / double as the week-7 problem.
+Reproduction uses the documented Newport 2027 profile above, **not a live saved
+plan read**: this session had no configured EnduroLab database connection after
+environment refresh. The existing formula generated 3 × 0.5 mi T in a 4.25-mile
+primary run followed by a 6-mile easy double, despite a 2-mile remaining weekly
+T allowance and a 7.75-mile Q2 distance budget.
+
+Two corrections in `marathon-sessions.ts`:
+
+- Search feasible equal quarter-mile cruise reps instead of hard-coding the
+  initial rep count and flooring away work. Maximize work within the requested
+  remaining T allowance, 15-minute/2-mile rep ceiling and actual recovery-space
+  budget; prefer three reps on equal-work ties. Retain at least half-mile reps
+  for targets of one mile or more rather than manufacturing tiny reps to absorb
+  a remainder. No new minimum quality dose or increased weekly T target.
+- Use the available Q2 distance budget for E warm-up/cool-down before growing
+  separate easy doubles, with each bookend still between 10 and 30 minutes.
+  The existing daily-load reservation and redistribution limits remain intact.
+
+For this profile, Tuesday becomes **7.75 miles primary** (2.75 E + 2 × 1 mi T
+with a 78-second jog / 0.25 mi estimated recovery + 2.75 E) and **4 miles easy
+secondary**. Week 7 stays **64 miles**, with Saturday's 16-mile Q1 unchanged;
+weekly T increases from 3.25 to 3.75 mi, meeting the 3.75-mi requested T
+target and staying below the 10%/60-minute ceiling. Other E mileage redistributes
+within the existing day/duration limits. This affects new/regenerated plans only; no saved
+plan, Garmin workout, linked activity or run log was changed.
+
+Regression coverage includes the exact week-7 primary/secondary and weekly
+totals, feasible and rounded-down T targets, tight Q2 distance budgets, and the
+existing full-plan quality audit, recovery, taper and constrained-run checks.
+
 ## Saved Newport 2027 regeneration (VEC-1104, 2026-10-25)
 
 After PR #53 merged (`c589feaa5632bd330da82dbda3bd2fbf10e979a4`), the runner
