@@ -333,6 +333,49 @@ describe("buildImpactBeacon", () => {
     expect(report.beacon?.key).toBe("volume");
   });
 
+  it("exposes per-run contributions behind the effort metrics, biggest first", () => {
+    const runs: ImpactBeaconRun[] = [
+      ...TRAILING_RUNS,
+      run("2026-09-25", 8, {
+        race: true,
+        timeAtEffort: effort(
+          { easy: 600, threshold: 1800, marathon: 600 },
+          { easy: 300, threshold: 1200, marathon: 300 },
+        ),
+      }),
+      run("2026-09-20", 12, {
+        timeAtEffort: effort({ marathon: 3600 }),
+      }),
+      // After the cutoff: never feeds the drilldown.
+      run("2026-10-02", 10, { timeAtEffort: effort({ marathon: 7200 }) }),
+    ];
+    const report = buildImpactBeacon({ plan: makePlan(), runs, asOf: "2026-09-28" });
+    const hr = report.metrics.find((metric) => metric.key === "hr_effort");
+    const power = report.metrics.find((metric) => metric.key === "power_effort");
+    const volume = report.metrics.find((metric) => metric.key === "volume");
+
+    // Biggest contributor first; the post-cutoff run is excluded.
+    expect(hr?.contributions.map((entry) => entry.date)).toEqual(["2026-09-20", "2026-09-25"]);
+    expect(hr?.contributions[0]).toEqual({
+      date: "2026-09-20",
+      miles: 12,
+      race: false,
+      marathonMinutes: 60,
+      thresholdMinutes: 0,
+      vo2Minutes: 0,
+    });
+    expect(hr?.contributions[1].race).toBe(true);
+    // The run minutes add up to the zone components the row shows.
+    const marathonTotal = (hr?.contributions ?? []).reduce((sum, entry) => sum + entry.marathonMinutes, 0);
+    const marathonComponent = hr?.components.find((component) => component.zoneKey === "marathon");
+    expect(marathonTotal).toBeCloseTo(marathonComponent?.actual ?? 0, 0);
+    // The power drilldown lists only runs with measured-power samples.
+    expect(power?.contributions.map((entry) => entry.date)).toEqual(["2026-09-25"]);
+    expect(power?.contributions[0].thresholdMinutes).toBe(20);
+    // Non-effort metrics carry no contributions.
+    expect(volume?.contributions).toEqual([]);
+  });
+
   it("reports missing sample detail instead of inventing actual effort", () => {
     const report = buildImpactBeacon({ plan: makePlan(), runs: TRAILING_RUNS, asOf: "2026-09-28" });
     const hr = report.metrics.find((metric) => metric.key === "hr_effort");
@@ -344,6 +387,9 @@ describe("buildImpactBeacon", () => {
     expect(hr?.evidence).toContain("no stored sample detail");
     expect(power?.dataMissing).toBe(true);
     expect(power?.evidence).toContain("the plan has no power zones, so measured power was not bucketed");
+    // No sampled runs means no drilldown rows, never fake zeros.
+    expect(hr?.contributions).toEqual([]);
+    expect(power?.contributions).toEqual([]);
     // No measured side means no variance to report, never a fake zero.
     expect(hr?.components.every((component) => component.delta === null)).toBe(true);
     expect(power?.components.every((component) => component.delta === null)).toBe(true);
