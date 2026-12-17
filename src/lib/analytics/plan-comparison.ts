@@ -11,6 +11,9 @@
 import { MarathonPlan, WeeklyPlan } from "@/lib/training/models";
 import { RunActivity } from "@/lib/activities/models";
 import { PowerHeartRateModel } from "./models";
+import { intervalSpeed, paceZone, type SpeedSample } from "./recorded-pace";
+
+type RunSamples = ReadonlyMap<string, readonly SpeedSample[]>;
 
 export interface WeekActuals {
   weekNumber: number;
@@ -21,6 +24,9 @@ export interface WeekActuals {
   activeRuns: number;
   longRunPlanned: number;
   longRunActual: number | null;
+  longRunPace: number | null;
+  thresholdMinutes: number | null;
+  marathonMinutes: number | null;
   averagePace: number | null;        // min/mile, distance-weighted
   averageHeartRate: number | null;   // bpm, distance-weighted
   averagePower: number | null;       // watts, distance-weighted
@@ -40,6 +46,7 @@ export interface WeekComparisonRow {
   // Delta current - prior when both sides have actuals
   deltaMileage: number | null;
   deltaPace: number | null;          // minutes/mile; negative == faster
+  deltaLongRunPace: number | null;
   deltaHeartRate: number | null;     // bpm; negative == lower effort for same work
   deltaPower140: number | null;      // watts; positive == more output at same HR
   deltaPower140Estimated: boolean;   // one or both values use modeled power
@@ -96,9 +103,28 @@ function weightedAverage(runs: RunActivity[], pick: (run: RunActivity) => number
   return eligible.reduce((sum, run) => sum + (pick(run) as number) * distance(run), 0) / totalDistance;
 }
 
-function longestRun(runs: RunActivity[]): number | null {
-  if (runs.length === 0) return null;
-  return Math.max(...runs.map((run) => distance(run)));
+function weeklyPaceMinutes(runs: RunActivity[], plan: MarathonPlan, samplesByActivity?: RunSamples) {
+  const z = plan.paceZones;
+  const missing = { marathonMinutes: null, thresholdMinutes: null };
+  if (!samplesByActivity || !z?.easy || ![z.easy.min, z.easy.max, z.marathon, z.threshold, z.vo2, z.recovery]
+    .every((pace) => Number.isFinite(pace) && pace > 0)) return missing;
+
+  let observed = false;
+  let marathon = 0, threshold = 0;
+  for (const run of runs) {
+    const samples = samplesByActivity.get(run.id) ?? [];
+    for (let i = 1; i < samples.length; i++) {
+      const before = samples[i - 1], after = samples[i];
+      const speed = intervalSpeed(before, after);
+      if (speed === null) continue;
+      observed = true;
+      const zone = paceZone(1609.344 / speed / 60, plan);
+      const seconds = after.elapsedSeconds - before.elapsedSeconds;
+      if (zone === "marathon") marathon += seconds;
+      if (zone === "threshold") threshold += seconds;
+    }
+  }
+  return observed ? { marathonMinutes: marathon / 60, thresholdMinutes: threshold / 60 } : missing;
 }
 
 function buildWeekActuals(
@@ -106,10 +132,13 @@ function buildWeekActuals(
   activities: RunActivity[],
   fitnessForWeek: PowerHeartRateModel | null,
   modeledFitnessForWeek: PowerHeartRateModel | null,
+  referencePlan: MarathonPlan,
+  samplesByActivity?: RunSamples,
 ): WeekActuals {
   const runs = activitiesInWindow(activities, week);
   const actualMileage = Math.round(runs.reduce((sum, run) => sum + distance(run), 0) * 10) / 10;
-  const longRunActual = longestRun(runs);
+  const longest = runs.reduce<RunActivity | null>((best, run) =>
+    !best || distance(run) > distance(best) ? run : best, null);
   const totalDistance = runs.reduce((sum, run) => sum + distance(run), 0);
   const adherence =
     week.totalMileage > 0 ? Math.round((totalDistance / week.totalMileage) * 100) : null;
@@ -122,7 +151,9 @@ function buildWeekActuals(
     actualMileage,
     activeRuns: runs.length,
     longRunPlanned: week.longRunDistance,
-    longRunActual,
+    longRunActual: longest ? distance(longest) : null,
+    longRunPace: longest && distance(longest) > 0 ? longest.averagePaceMinutesPerMile : null,
+    ...weeklyPaceMinutes(runs, referencePlan, samplesByActivity),
     averagePace: weightedAverage(runs, (run) => run.averagePaceMinutesPerMile),
     averageHeartRate: weightedAverage(runs, (run) => run.averageHeartRate),
     averagePower: weightedAverage(runs, (run) => run.averagePower),
@@ -149,6 +180,7 @@ export function comparePlans(opts: {
   priorPlan: MarathonPlan | null;
   currentActivities: RunActivity[];
   priorActivities: RunActivity[];
+  samplesByActivity?: RunSamples;
   currentFitnessByWeek?: Map<string, PowerHeartRateModel>;
   priorFitnessByWeek?: Map<string, PowerHeartRateModel>;
   currentModeledFitnessByWeek?: Map<string, PowerHeartRateModel>;
@@ -173,6 +205,8 @@ export function comparePlans(opts: {
           currentActivities,
           currentKey ? opts.currentFitnessByWeek?.get(currentKey) ?? null : null,
           currentKey ? opts.currentModeledFitnessByWeek?.get(currentKey) ?? null : null,
+          currentPlan,
+          opts.samplesByActivity,
         )
       : null;
     const prior = priorWeek
@@ -181,6 +215,8 @@ export function comparePlans(opts: {
           priorActivities,
           priorKey ? opts.priorFitnessByWeek?.get(priorKey) ?? null : null,
           priorKey ? opts.priorModeledFitnessByWeek?.get(priorKey) ?? null : null,
+          currentPlan,
+          opts.samplesByActivity,
         )
       : null;
 
@@ -214,6 +250,8 @@ export function comparePlans(opts: {
       prior,
       deltaMileage,
       deltaPace,
+      deltaLongRunPace: current?.longRunPace != null && prior?.longRunPace != null
+        ? current.longRunPace - prior.longRunPace : null,
       deltaHeartRate,
       deltaPower140,
       deltaPower140Estimated,

@@ -4,6 +4,8 @@
  */
 import type { ActivityChartSample } from '@/lib/activities/models';
 import { gradeAdjustedSpeed } from '@/lib/analytics/run-score';
+import { intervalSpeed, paceZone } from '@/lib/analytics/recorded-pace';
+export { paceZone } from '@/lib/analytics/recorded-pace';
 import { EFFORT_ZONES, summarizeTimeAtEffort, type EffortZone } from '@/lib/analytics/time-at-effort';
 import { predictEquivalentRaceSeconds, type RaceAnalysisActivity } from '@/lib/analytics/race-performance-analysis';
 import type { MarathonPlan, WorkoutSegment } from '@/lib/training/models';
@@ -42,17 +44,6 @@ export interface PaceTrace {
   longestRawNearGoalBlock: { minutes: number; actualPace: number | null; averageHr: number | null };
 }
 
-/** Midpoints of reference pace anchors, not physiological intensity detection. */
-export function paceZone(pace: number, plan: MarathonPlan): EffortZone {
-  const z = plan.paceZones;
-  const easySlow = Math.max(z.easy.min, z.easy.max), easyFast = Math.min(z.easy.min, z.easy.max);
-  if (pace >= (z.recovery + easySlow) / 2) return 'recovery';
-  if (pace >= (easyFast + z.marathon) / 2) return 'easy';
-  if (pace >= (z.marathon + z.threshold) / 2) return 'marathon';
-  if (pace >= (z.threshold + z.vo2) / 2) return 'threshold';
-  return 'vo2';
-}
-
 /** Uses speed × dt distance and >=60 s elevation/speed windows; never sample distance/grade. */
 export function analyzePaceTrace(input: {
   samples: ActivityChartSample[]; plan: MarathonPlan; hasMeasuredPower: boolean; goalPace: number;
@@ -77,9 +68,8 @@ export function analyzePaceTrace(input: {
   const distances = [0];
   for (let i = 1; i < samples.length; i++) {
     const before = samples[i - 1], sample = samples[i], dt = sample.elapsedSeconds - before.elapsedSeconds;
-    const speed = positive(before.speedMetersPerSecond) && positive(sample.speedMetersPerSecond)
-      ? (before.speedMetersPerSecond + sample.speedMetersPerSecond) / 2 : null;
-    if (dt <= 0 || dt > 30 || speed === null || speed < 0.5 || speed > 12) {
+    const speed = intervalSpeed(before, sample);
+    if (speed === null) {
       start = i; distances[i] = distance; blockSeconds = 0; thresholdSeconds = 0; rawBlockSeconds = 0; continue;
     }
     distance += speed * dt; distances[i] = distance;

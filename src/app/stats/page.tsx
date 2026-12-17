@@ -551,6 +551,17 @@ function fmtPace(pace: number | null, system: UnitSystem): string {
 
 // ─── Comparison table ─────────────────────────────────────
 
+function fmtPaceDelta(delta: number | null, units: UnitSystem): string {
+  if (delta == null) return "--";
+  const seconds = Math.round(paceMinPerMileForDisplay(delta, units) * 60);
+  return `${seconds > 0 ? "+" : seconds < 0 ? "−" : ""}${formatPaceShort(Math.abs(seconds) / 60)}${paceUnitSuffix(units)}`;
+}
+
+function fmtMinutes(minutes?: number | null): string {
+  if (minutes == null) return "--";
+  return minutes > 0 && minutes < 0.05 ? "<0.1" : minutes.toFixed(1);
+}
+
 function WeekComparisonTable({ comparison }: { comparison: PlanComparison }) {
   const { units } = useUnits();
   return (
@@ -563,10 +574,15 @@ function WeekComparisonTable({ comparison }: { comparison: PlanComparison }) {
           {comparison.weeks.length} weeks shown
         </span>
       </div>
+      <p className="px-5 py-2 text-xs text-gray-500">
+        Long run = longest run each week. Δ is current minus prior; negative pace means faster.
+        Threshold and marathon minutes use recorded speed across all runs and the current plan’s pace zones
+        for both cycles. Gaps are excluded; -- means unavailable.
+      </p>
       <table className="w-full min-w-[920px] text-sm">
         <thead>
           <tr className="border-b border-gray-200 bg-gray-50 text-left text-xs text-gray-500">
-            <th className="px-3 py-2 font-medium">Week</th>
+            <th className="sticky left-0 bg-gray-50 px-3 py-2 font-medium">Week</th>
             <th className="px-3 py-2 font-medium">Phase</th>
             <th className="px-3 py-2 font-medium text-right">Planned</th>
             <th className="px-3 py-2 font-medium text-right">Cur. Actual</th>
@@ -575,6 +591,10 @@ function WeekComparisonTable({ comparison }: { comparison: PlanComparison }) {
             <th className="px-3 py-2 font-medium text-right">Cur. Pace</th>
             <th className="px-3 py-2 font-medium text-right">Pr. Pace</th>
             <th className="px-3 py-2 font-medium text-right">Δ Pace</th>
+            <th className="whitespace-nowrap px-3 py-2 text-right font-medium">Long run pace<br />Current / Prior</th>
+            <th className="whitespace-nowrap px-3 py-2 text-right font-medium">Δ Long run<br />pace</th>
+            <th className="whitespace-nowrap px-3 py-2 text-right font-medium">Threshold min<br />Current / Prior</th>
+            <th className="whitespace-nowrap px-3 py-2 text-right font-medium">Marathon min<br />Current / Prior</th>
             <th className="px-3 py-2 font-medium text-right">Cur. Avg HR</th>
             <th className="px-3 py-2 font-medium text-right">Pr. Avg HR</th>
             <th className="px-3 py-2 font-medium text-right">Cur. P@140</th>
@@ -585,7 +605,7 @@ function WeekComparisonTable({ comparison }: { comparison: PlanComparison }) {
         <tbody className="divide-y divide-gray-100">
           {comparison.weeks.map((row) => (
             <tr key={row.weekNumber} className="hover:bg-gray-50/70">
-              <td className="px-3 py-2 font-medium text-gray-900">W{row.weekNumber}</td>
+              <td className="sticky left-0 bg-white px-3 py-2 font-medium text-gray-900">W{row.weekNumber}</td>
               <td className="px-3 py-2 text-gray-500">{row.phase ? row.phase.replace(/_/g, " ") : "--"}</td>
               <td className="px-3 py-2 text-right tabular-nums text-gray-700">{fmtMiles(row.prior?.plannedMileage ?? row.current?.plannedMileage ?? null)}</td>
               <td className="px-3 py-2 text-right tabular-nums text-gray-900">{fmtMiles(row.current?.actualMileage ?? null)}</td>
@@ -597,6 +617,18 @@ function WeekComparisonTable({ comparison }: { comparison: PlanComparison }) {
               <td className="px-3 py-2 text-right tabular-nums text-gray-700">{fmtPace(row.prior?.averagePace ?? null, units)}</td>
               <td className={`px-3 py-2 text-right tabular-nums font-medium ${deltaClass(row.deltaPace === null ? null : -row.deltaPace)}`}>
                 {row.deltaPace === null ? "--" : (row.deltaPace > 0 ? "+" : "") + paceMinPerMileForDisplay(row.deltaPace, units).toFixed(2) + ` min/${paceUnitAbbr(units)}`}
+              </td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-900">
+                {fmtPace(row.current?.longRunPace ?? null, units)} / {fmtPace(row.prior?.longRunPace ?? null, units)}
+              </td>
+              <td className={`whitespace-nowrap px-3 py-2 text-right tabular-nums font-medium ${deltaClass(row.deltaLongRunPace == null ? null : -row.deltaLongRunPace)}`}>
+                {fmtPaceDelta(row.deltaLongRunPace, units)}
+              </td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-900">
+                {fmtMinutes(row.current?.thresholdMinutes)} / {fmtMinutes(row.prior?.thresholdMinutes)}
+              </td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-900">
+                {fmtMinutes(row.current?.marathonMinutes)} / {fmtMinutes(row.prior?.marathonMinutes)}
               </td>
               <td className="px-3 py-2 text-right tabular-nums text-gray-900">{row.current?.averageHeartRate ? `${Math.round(row.current.averageHeartRate)}` : "--"}</td>
               <td className="px-3 py-2 text-right tabular-nums text-gray-700">{row.prior?.averageHeartRate ? `${Math.round(row.prior.averageHeartRate)}` : "--"}</td>

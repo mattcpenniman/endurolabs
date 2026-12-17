@@ -461,6 +461,30 @@ describe("comparePlans", () => {
     run("2025-08-13", 20, 9.3, 152, 292),
   ];
 
+  it("compares longest runs and counts valid speed intervals against a shared reference", () => {
+    const trace = (pace: number) => [0, 30, 61, 76].map(elapsedSeconds => ({
+      elapsedSeconds, speedMetersPerSecond: 1609.344 / 60 / pace,
+    }));
+    const result = comparePlans({
+      currentPlan: { ...current, paceZones: { ...current.paceZones,
+        easy: { min: 10, max: 9 }, recovery: 11, marathon: 8, threshold: 7, vo2: 6 } },
+      priorPlan: prior, currentActivities, priorActivities,
+      samplesByActivity: new Map([
+        [currentActivities[0].id, trace(7)],
+        [currentActivities[1].id, trace(8)],
+        [priorActivities[0].id, trace(8)],
+        [priorActivities[1].id, trace(8)],
+        [currentActivities[2].id, trace(0)],
+      ]),
+    });
+    const [first, second] = result.weeks;
+    expect(first.current).toMatchObject({ longRunPace: 8.5, thresholdMinutes: 0.75, marathonMinutes: 0.75 });
+    expect(first.prior).toMatchObject({ longRunPace: 9.2, thresholdMinutes: 0, marathonMinutes: 1.5 });
+    expect(first.deltaLongRunPace).toBeCloseTo(-0.7);
+    expect(second.current?.thresholdMinutes).toBeNull();
+    expect(second.prior?.marathonMinutes).toBeNull();
+  });
+
   it("aligns weeks by number and computes deltas", () => {
     const result = comparePlans({
       currentPlan: current,
