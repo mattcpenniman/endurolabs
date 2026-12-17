@@ -181,6 +181,23 @@ export interface ImpactBeaconComponent {
   zoneKey?: ImpactBeaconEffortZone;
 }
 
+/**
+ * One run's recorded minutes in each effort zone, behind an effort metric's
+ * actual side. Only runs with stored samples for that metric appear; the list
+ * is sorted biggest contributor first so a drilldown can trace the total back
+ * to the runs that produced it.
+ */
+export interface ImpactBeaconEffortContribution {
+  /** YYYY-MM-DD local date. */
+  date: string;
+  miles: number;
+  /** True for a Garmin race-tagged run. */
+  race: boolean;
+  marathonMinutes: number;
+  thresholdMinutes: number;
+  vo2Minutes: number;
+}
+
 export interface ImpactBeaconMetricStatus {
   key: ReadinessMetricKey;
   label: string;
@@ -200,6 +217,11 @@ export interface ImpactBeaconMetricStatus {
   dataMissing: boolean;
   evidence: string;
   components: ImpactBeaconComponent[];
+  /**
+   * Per-run actual minutes behind an effort metric, biggest contributor first.
+   * Empty for non-effort metrics and for effort metrics with no sampled runs.
+   */
+  contributions: ImpactBeaconEffortContribution[];
 }
 
 export interface ImpactBeaconGap {
@@ -627,6 +649,40 @@ function runsBetween(runs: ImpactBeaconRun[], start: string, through: string): I
   });
 }
 
+/**
+ * Per-run recorded minutes in each effort zone for one source, biggest
+ * contributor first. Only runs whose stored samples produced a breakdown for
+ * that source appear, so the drilldown lists exactly the runs behind the
+ * actual side and never a zero row for unsampled runs.
+ */
+function effortContributions(
+  runs: ImpactBeaconRun[],
+  start: string,
+  through: string,
+  source: "heartRate" | "power",
+): ImpactBeaconEffortContribution[] {
+  const contributions: ImpactBeaconEffortContribution[] = [];
+  for (const run of runsBetween(runs, start, through)) {
+    const breakdown = source === "heartRate"
+      ? run.timeAtEffort?.heartRate ?? null
+      : run.timeAtEffort?.power ?? null;
+    if (!breakdown) continue;
+    contributions.push({
+      date: day(run.date),
+      miles: round1(Number.isFinite(run.miles) ? run.miles : 0),
+      race: Boolean(run.race),
+      marathonMinutes: round1(bucketSeconds(breakdown, "marathon") / 60),
+      thresholdMinutes: round1(bucketSeconds(breakdown, "threshold") / 60),
+      vo2Minutes: round1(bucketSeconds(breakdown, "vo2") / 60),
+    });
+  }
+  const total = (entry: ImpactBeaconEffortContribution): number =>
+    entry.marathonMinutes + entry.thresholdMinutes + entry.vo2Minutes;
+  return contributions.sort(
+    (left, right) => total(right) - total(left) || right.date.localeCompare(left.date),
+  );
+}
+
 // ─── Formatting ────────────────────────────────────────────
 
 function formatValue(value: number, unit: ImpactBeaconUnit): string {
@@ -689,6 +745,7 @@ function metricStatus(input: {
   dataMissing: boolean;
   evidence: string;
   components: ImpactBeaconComponent[];
+  contributions?: ImpactBeaconEffortContribution[];
   eligible: Set<ReadinessMetricKey>;
 }): ImpactBeaconMetricStatus {
   const promotion = promotionFor(input.key);
@@ -725,6 +782,7 @@ function metricStatus(input: {
     dataMissing: input.dataMissing,
     evidence: input.evidence,
     components: input.components,
+    contributions: input.contributions ?? [],
   };
 }
 
@@ -847,6 +905,7 @@ function effortMetric(
   labels: ComparisonLabels,
   powerZonesConfigured: boolean,
   powerZonesDerived: boolean,
+  contributions: ImpactBeaconEffortContribution[],
 ): ImpactBeaconMetricStatus {
   const isHeartRate = key === "hr_effort";
   const measuredRuns = isHeartRate ? actual.hrMeasuredRuns : actual.powerMeasuredRuns;
@@ -922,6 +981,7 @@ function effortMetric(
     dataMissing,
     evidence,
     components,
+    contributions,
     eligible,
   });
 }
@@ -1224,13 +1284,15 @@ export function buildImpactBeacon(input: ImpactBeaconInput): ImpactBeaconReport 
     const actual = actualTraining(input.runs, comparison.start, comparison.end, window.windows);
     const targets = beaconTargets(input.plan, runsBetween(input.runs, comparison.start, comparison.end));
     const powerZonesDerived = targets.powerBasis?.source === "measured";
+    const hrContributions = effortContributions(input.runs, comparison.start, comparison.end, "heartRate");
+    const powerContributions = effortContributions(input.runs, comparison.start, comparison.end, "power");
 
     const metrics: ImpactBeaconMetricStatus[] = [
       volumeMetric(planned, actual, eligible, labels),
       longRunMetric(planned, actual, eligible, labels),
       consistencyMetric(planned, actual, eligible, labels),
-      effortMetric("hr_effort", planned, actual, eligible, labels, powerZonesConfigured, powerZonesDerived),
-      effortMetric("power_effort", planned, actual, eligible, labels, powerZonesConfigured, powerZonesDerived),
+      effortMetric("hr_effort", planned, actual, eligible, labels, powerZonesConfigured, powerZonesDerived, hrContributions),
+      effortMetric("power_effort", planned, actual, eligible, labels, powerZonesConfigured, powerZonesDerived, powerContributions),
     ];
     const summary = `Plan starts ${planStart}. You are not behind; alerts begin when the plan starts. `
       + "The opening-block comparison below is context only.";
@@ -1268,12 +1330,14 @@ export function buildImpactBeacon(input: ImpactBeaconInput): ImpactBeaconReport 
   const targets = beaconTargets(input.plan, runsBetween(input.runs, comparison.start, comparison.end));
   const powerZonesDerived = targets.powerBasis?.source === "measured";
   const labels = comparisonLabels("plan_to_date", planned.weeksElapsed);
+  const hrContributions = effortContributions(input.runs, comparison.start, comparison.end, "heartRate");
+  const powerContributions = effortContributions(input.runs, comparison.start, comparison.end, "power");
   const metrics: ImpactBeaconMetricStatus[] = [
     volumeMetric(planned, actual, eligible, labels),
     longRunMetric(planned, actual, eligible, labels),
     consistencyMetric(planned, actual, eligible, labels),
-    effortMetric("hr_effort", planned, actual, eligible, labels, powerZonesConfigured, powerZonesDerived),
-    effortMetric("power_effort", planned, actual, eligible, labels, powerZonesConfigured, powerZonesDerived),
+    effortMetric("hr_effort", planned, actual, eligible, labels, powerZonesConfigured, powerZonesDerived, hrContributions),
+    effortMetric("power_effort", planned, actual, eligible, labels, powerZonesConfigured, powerZonesDerived, powerContributions),
   ];
 
   const gaps = collectGaps(metrics);

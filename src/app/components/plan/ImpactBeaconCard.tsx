@@ -11,8 +11,10 @@
 
 import React, { useEffect, useState } from "react";
 import type {
+  ImpactBeaconEffortContribution,
   ImpactBeaconMetricStatus,
   ImpactBeaconReport,
+  ImpactBeaconTargets,
 } from "@/lib/analytics/impact-beacon";
 import {
   formatComponentTarget,
@@ -82,6 +84,15 @@ function formatDate(value: string): string {
 export default function ImpactBeaconCard({ planId, refreshToken = 0 }: ImpactBeaconCardProps) {
   const [report, setReport] = useState<ImpactBeaconReport | null>(null);
   const [failed, setFailed] = useState(false);
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
+
+  const toggleExpanded = (key: string): void => {
+    setExpandedKeys((previous) => (
+      previous.includes(key)
+        ? previous.filter((entry) => entry !== key)
+        : [...previous, key]
+    ));
+  };
 
   useEffect(() => {
     let active = true;
@@ -182,48 +193,160 @@ export default function ImpactBeaconCard({ planId, refreshToken = 0 }: ImpactBea
         <span>Status</span>
       </div>
       <div className="divide-y divide-gray-100">
-        {report.metrics.map((metric) => (
-          <div key={metric.key} className="grid grid-cols-[1.8fr_1fr_1fr_1fr] gap-3 px-5 py-3 text-sm">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-medium text-gray-900">{metric.label}</p>
-                <span className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${tierClass[metric.tier]}`}>
-                  {tierLabel[metric.tier]}
-                </span>
+        {report.metrics.map((metric) => {
+          const isEffort = metric.key === "hr_effort" || metric.key === "power_effort";
+          const isExpanded = isEffort && expandedKeys.includes(metric.key);
+          return (
+            <div key={metric.key}>
+              <div className="grid grid-cols-[1.8fr_1fr_1fr_1fr] gap-3 px-5 py-3 text-sm">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-medium text-gray-900">{metric.label}</p>
+                    <span className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${tierClass[metric.tier]}`}>
+                      {tierLabel[metric.tier]}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-gray-500">{metric.evidence}</p>
+                  {metric.components.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-xs text-gray-500">
+                      {metric.components.map((component) => {
+                        const target = component.zoneKey
+                          ? formatComponentTarget(metric, component.zoneKey, report.targets)
+                          : null;
+                        return (
+                          <li key={component.label}>
+                            {component.label}
+                            {target ? ` (${target})` : ""}: {formatValue(component.planned, component.unit)} plan /{" "}
+                            {formatValue(component.actual, component.unit)} actual
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {isEffort && (
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(metric.key)}
+                      aria-expanded={isExpanded}
+                      className="mt-1.5 text-xs font-semibold text-enduro-700 hover:text-enduro-800"
+                    >
+                      {isExpanded ? "Hide effort breakdown" : "Effort breakdown"}
+                    </button>
+                  )}
+                </div>
+                <p className="text-gray-700">{formatValue(metric.planned, metric.unit)}</p>
+                <p className="text-gray-700">{formatValue(metric.actual, metric.unit)}</p>
+                <div>
+                  <span className={`rounded px-2 py-1 text-xs font-semibold ${!report.planStarted ? "bg-gray-100 text-gray-600" : directionClass[metric.direction]}`}>
+                    {!report.planStarted && metric.direction === "behind" ? "Below opening block" : directionLabel[metric.direction]}
+                  </span>
+                  <p className="mt-2 text-xs text-gray-500">{formatPercent(metric.completionRatio)} of plan</p>
+                </div>
               </div>
-              <p className="mt-1 text-xs text-gray-500">{metric.evidence}</p>
-              {metric.components.length > 0 && (
-                <ul className="mt-1 space-y-0.5 text-xs text-gray-500">
-                  {metric.components.map((component) => {
-                    const target = component.zoneKey
-                      ? formatComponentTarget(metric, component.zoneKey, report.targets)
-                      : null;
-                    return (
-                      <li key={component.label}>
-                        {component.label}
-                        {target ? ` (${target})` : ""}: {formatValue(component.planned, component.unit)} plan /{" "}
-                        {formatValue(component.actual, component.unit)} actual
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              {isExpanded && <EffortDrilldown metric={metric} targets={report.targets} />}
             </div>
-            <p className="text-gray-700">{formatValue(metric.planned, metric.unit)}</p>
-            <p className="text-gray-700">{formatValue(metric.actual, metric.unit)}</p>
-            <div>
-              <span className={`rounded px-2 py-1 text-xs font-semibold ${!report.planStarted ? "bg-gray-100 text-gray-600" : directionClass[metric.direction]}`}>
-                {!report.planStarted && metric.direction === "behind" ? "Below opening block" : directionLabel[metric.direction]}
-              </span>
-              <p className="mt-2 text-xs text-gray-500">{formatPercent(metric.completionRatio)} of plan</p>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <p className="border-t border-gray-100 px-5 py-3 text-xs text-gray-400">
         Only validated or provisional metrics can be the beacon. Context-only rows are shown for
         transparency and are never presented as impact.
       </p>
+    </div>
+  );
+}
+
+function formatShortDate(value: string): string {
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function formatMinutes(value: number): string {
+  return Number.isInteger(value) ? `${value}` : value.toFixed(1);
+}
+
+function contributionTotal(entry: ImpactBeaconEffortContribution): number {
+  return entry.marathonMinutes + entry.thresholdMinutes + entry.vo2Minutes;
+}
+
+/**
+ * The effort drilldown behind an effort metric's actual side: the zone bands
+ * the metric measures against, then every sampled run's recorded minutes per
+ * zone, biggest contributor first. This is what lets a total like "486 min
+ * marathon effort" be traced back to the specific runs that produced it.
+ */
+function EffortDrilldown({
+  metric,
+  targets,
+}: {
+  metric: ImpactBeaconMetricStatus;
+  targets: ImpactBeaconTargets;
+}) {
+  const isHeartRate = metric.key === "hr_effort";
+  const bands = isHeartRate
+    ? formatHeartRateTargets(targets.heartRate)
+    : targets.power
+      ? formatPowerTargets(targets.power)
+      : "Not configured on this plan";
+  const definition = isHeartRate
+    ? "Minutes recorded with heart rate inside each band, from stored run samples. Intervals longer than 30 seconds and stationary time are excluded."
+    : "Minutes recorded with measured sensor power inside each band. Modeled power is never counted.";
+
+  return (
+    <div className="border-t border-gray-100 bg-gray-50 px-5 py-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Bands measured</p>
+      <p className="mt-1 text-xs text-gray-700">{bands}</p>
+      <p className="mt-1 text-xs text-gray-500">{definition}</p>
+      {!isHeartRate && targets.powerBasis?.source === "measured" && (
+        <p className="mt-1 text-xs text-gray-500">{targets.powerBasis.note}</p>
+      )}
+
+      <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+        Recorded minutes by run
+        {metric.contributions.length > 0
+          ? ` · ${metric.contributions.length} run${metric.contributions.length === 1 ? "" : "s"}`
+          : ""}
+      </p>
+      {metric.contributions.length === 0 ? (
+        <p className="mt-1 text-xs text-gray-500">
+          No runs with {isHeartRate ? "heart-rate" : "measured power"} samples in the compared window.
+        </p>
+      ) : (
+        <div className="mt-1 max-h-64 overflow-y-auto rounded border border-gray-100 bg-white">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-gray-50 text-gray-500">
+              <tr>
+                <th className="px-2 py-1.5 text-left font-semibold">Date</th>
+                <th className="px-2 py-1.5 text-right font-semibold">Miles</th>
+                <th className="px-2 py-1.5 text-right font-semibold">Marathon</th>
+                <th className="px-2 py-1.5 text-right font-semibold">Threshold</th>
+                <th className="px-2 py-1.5 text-right font-semibold">VO2</th>
+                <th className="px-2 py-1.5 text-right font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {metric.contributions.map((entry, index) => (
+                <tr key={`${entry.date}-${index}`}>
+                  <td className="px-2 py-1 text-gray-700">
+                    {formatShortDate(entry.date)}
+                    {entry.race && (
+                      <span className="ml-1 rounded bg-amber-50 px-1 text-[10px] font-semibold uppercase text-amber-700">Race</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-1 text-right text-gray-600">{entry.miles.toFixed(1)}</td>
+                  <td className="px-2 py-1 text-right text-gray-700">{formatMinutes(entry.marathonMinutes)}</td>
+                  <td className="px-2 py-1 text-right text-gray-700">{formatMinutes(entry.thresholdMinutes)}</td>
+                  <td className="px-2 py-1 text-right text-gray-700">{formatMinutes(entry.vo2Minutes)}</td>
+                  <td className="px-2 py-1 text-right font-medium text-gray-900">{formatMinutes(contributionTotal(entry))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
