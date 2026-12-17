@@ -328,6 +328,68 @@ describe("preserveLoggedPlanDays", () => {
     expect(result.weeks[0].days[2].workout?.title).toBe("Recalculated Sunday");
     expect(result.weeks[0].totalMileage).toBe(16);
     expect(result.weeks[0].longRunDistance).toBe(12);
+    // Workouts without segments keep the historical whole-workout mapping.
+    expect(result.weeks[0].intensityDistribution).toEqual({ easy: 16, threshold: 0, marathon: 0, vo2: 0 });
+  });
+
+  it("buckets intensity from segments so quality bookends and long-run inserts survive a re-save", () => {
+    const current = makePlan();
+    const recalculated = structuredClone(current);
+
+    // Tuesday is logged, so the preserved day is a threshold session whose
+    // whole-workout type would over-count T: the easy bookends and recovery
+    // jog are not threshold miles.
+    current.weeks[0].days[1].workout = {
+      id: "threshold-1",
+      type: "threshold",
+      title: "Threshold",
+      description: "",
+      segments: [
+        { type: "easy", distance: 2.75, description: "Warm-up" },
+        { type: "threshold", distance: 1, repetitions: 2, description: "2 x 1 mi" },
+        { type: "recovery", distance: 0.25, description: "Jog recovery" },
+        { type: "easy", distance: 2.75, description: "Cool-down" },
+      ],
+      totalDistance: 7.75,
+      estimatedDuration: 58,
+      weeklyMileageContribution: 7.75,
+      intensityCategory: "hard",
+    };
+    current.weeks[0].days[1].plannedMileage = 7.75;
+
+    // Sunday is future, so the accepted day is a long run with marathon
+    // inserts: the whole-workout type would lose the M miles to easy.
+    recalculated.weeks[0].days[2].workout = {
+      id: "long-1",
+      type: "long",
+      title: "Long",
+      description: "",
+      segments: [
+        { type: "easy", distance: 4, description: "Lead-in" },
+        { type: "marathon_pace", distance: 3, description: "MP block" },
+        { type: "easy", distance: 1, description: "Easy between blocks" },
+      ],
+      totalDistance: 8,
+      estimatedDuration: 80,
+      weeklyMileageContribution: 8,
+      intensityCategory: "moderate",
+    };
+    recalculated.weeks[0].days[2].plannedMileage = 8;
+
+    const result = preserveLoggedPlanDays(current, recalculated, [{
+      weekNumber: 1,
+      date: "2026-05-05",
+      dayOfWeek: "Tuesday",
+    }]);
+
+    expect(result.weeks[0].intensityDistribution).toEqual({
+      easy: 2.75 + 0.25 + 2.75 + 4 + 1,
+      threshold: 2,
+      marathon: 3,
+      vo2: 0,
+    });
+    expect(result.weeks[0].totalMileage).toBe(15.75);
+    expect(result.weeks[0].longRunDistance).toBe(8);
   });
 
   it("returns the recalculated plan unchanged when there are no actuals", () => {
