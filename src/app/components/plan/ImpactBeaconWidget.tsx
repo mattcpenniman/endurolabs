@@ -22,6 +22,7 @@ import {
   formatGoalPace,
   formatGoalTime,
   formatHeartRateTargets,
+  formatPlanDelta,
   formatPowerTargets,
 } from "@/app/components/plan/beacon-format";
 
@@ -160,13 +161,22 @@ export default function ImpactBeaconWidget({
           </div>
           <div className="max-h-72 divide-y divide-gray-100 overflow-y-auto">
             {report.metrics.map((metric) => {
+              const metricVariance = formatPlanDelta(metric.delta, metric.unit);
+              // Show every effort zone the comparison covers, including zones
+              // the plan scheduled no work for but the athlete still recorded
+              // (the variance is the point there), and skip zones with neither.
               const zoneParts = metric.components.flatMap((component) => {
-                if (!component.zoneKey || (component.planned ?? 0) <= 0) return [];
+                if (!component.zoneKey) return [];
+                if ((component.planned ?? 0) <= 0 && (component.actual ?? 0) <= 0) return [];
                 const target = formatComponentTarget(metric, component.zoneKey, report.targets);
                 const planned = component.planned === null
                   ? "—"
                   : formatValue(component.planned, component.unit);
-                return [`${component.label} ${planned}${target ? ` @ ${target}` : ""}`];
+                const actual = component.actual === null
+                  ? "—"
+                  : formatValue(component.actual, component.unit);
+                const variance = formatPlanDelta(component.delta, component.unit);
+                return [`${component.label}${target ? ` @ ${target}` : ""}: ${planned} → ${actual}${variance ? ` (${variance})` : ""}`];
               });
               return (
                 <div key={metric.key} className="px-4 py-2.5">
@@ -188,9 +198,14 @@ export default function ImpactBeaconWidget({
                       ? "No measured data"
                       : `${formatValue(metric.actual, metric.unit)} actual`}
                     {metric.planned !== null ? ` · ${formatValue(metric.planned, metric.unit)} planned` : ""}
+                    {metricVariance ? ` (${metricVariance})` : ""}
                   </p>
                   {zoneParts.length > 0 && (
-                    <p className="mt-1 text-[11px] text-gray-500">Plan: {zoneParts.join(" · ")}</p>
+                    <div className="mt-1 space-y-0.5 text-[11px] text-gray-500">
+                      {zoneParts.map((part) => (
+                        <p key={part}>{part}</p>
+                      ))}
+                    </div>
                   )}
                 </div>
               );
