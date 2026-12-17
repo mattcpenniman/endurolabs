@@ -722,6 +722,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       : null;
 
     const comparison = comparePlans({
+      samplesByActivity: sampleData.samplesByActivity,
       currentPlan,
       priorPlan,
       currentActivities,
