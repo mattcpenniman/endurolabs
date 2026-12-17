@@ -21,6 +21,7 @@ import {
   formatGoalPace,
   formatGoalTime,
   formatHeartRateTargets,
+  formatPlanDelta,
   formatPowerTargets,
 } from "@/app/components/plan/beacon-format";
 
@@ -196,6 +197,7 @@ export default function ImpactBeaconCard({ planId, refreshToken = 0 }: ImpactBea
         {report.metrics.map((metric) => {
           const isEffort = metric.key === "hr_effort" || metric.key === "power_effort";
           const isExpanded = isEffort && expandedKeys.includes(metric.key);
+          const metricVariance = formatPlanDelta(metric.delta, metric.unit);
           return (
             <div key={metric.key}>
               <div className="grid grid-cols-[1.8fr_1fr_1fr_1fr] gap-3 px-5 py-3 text-sm">
@@ -213,11 +215,13 @@ export default function ImpactBeaconCard({ planId, refreshToken = 0 }: ImpactBea
                         const target = component.zoneKey
                           ? formatComponentTarget(metric, component.zoneKey, report.targets)
                           : null;
+                        const variance = formatPlanDelta(component.delta, component.unit);
                         return (
                           <li key={component.label}>
                             {component.label}
                             {target ? ` (${target})` : ""}: {formatValue(component.planned, component.unit)} plan /{" "}
                             {formatValue(component.actual, component.unit)} actual
+                            {variance ? ` (${variance})` : ""}
                           </li>
                         );
                       })}
@@ -235,7 +239,12 @@ export default function ImpactBeaconCard({ planId, refreshToken = 0 }: ImpactBea
                   )}
                 </div>
                 <p className="text-gray-700">{formatValue(metric.planned, metric.unit)}</p>
-                <p className="text-gray-700">{formatValue(metric.actual, metric.unit)}</p>
+                <div>
+                  <p className="text-gray-700">{formatValue(metric.actual, metric.unit)}</p>
+                  {metricVariance && (
+                    <p className="mt-0.5 text-xs text-gray-400">{metricVariance} vs plan</p>
+                  )}
+                </div>
                 <div>
                   <span className={`rounded px-2 py-1 text-xs font-semibold ${!report.planStarted ? "bg-gray-100 text-gray-600" : directionClass[metric.direction]}`}>
                     {!report.planStarted && metric.direction === "behind" ? "Below opening block" : directionLabel[metric.direction]}

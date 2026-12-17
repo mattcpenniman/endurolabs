@@ -15,6 +15,7 @@ import {
 } from "@/lib/analytics/impact-beacon";
 import {
   formatComponentTarget,
+  formatPlanDelta,
   formatPowerTargets,
 } from "@/app/components/plan/beacon-format";
 import { summarizeTimeAtEffort } from "@/lib/analytics/time-at-effort";
@@ -323,9 +324,9 @@ describe("buildImpactBeacon", () => {
     expect(hr?.actual).toBe(40);
     expect(hr?.dataMissing).toBe(false);
     expect(hr?.components).toEqual([
-      { label: "Marathon effort", zoneKey: "marathon", planned: 84, actual: 10, unit: "minutes" },
-      { label: "Threshold", zoneKey: "threshold", planned: 32.5, actual: 30, unit: "minutes" },
-      { label: "VO2", zoneKey: "vo2", planned: 0, actual: 0, unit: "minutes" },
+      { label: "Marathon effort", zoneKey: "marathon", planned: 84, actual: 10, delta: -74, unit: "minutes" },
+      { label: "Threshold", zoneKey: "threshold", planned: 32.5, actual: 30, delta: -2.5, unit: "minutes" },
+      { label: "VO2", zoneKey: "vo2", planned: 0, actual: 0, delta: 0, unit: "minutes" },
     ]);
     expect(power?.actual).toBe(25);
     expect(power?.dataMissing).toBe(false);
@@ -389,6 +390,32 @@ describe("buildImpactBeacon", () => {
     // No sampled runs means no drilldown rows, never fake zeros.
     expect(hr?.contributions).toEqual([]);
     expect(power?.contributions).toEqual([]);
+    // No measured side means no variance to report, never a fake zero.
+    expect(hr?.components.every((component) => component.delta === null)).toBe(true);
+    expect(power?.components.every((component) => component.delta === null)).toBe(true);
+  });
+
+  it("reports the plan-vs-actual variance on components consistent with the metric", () => {
+    const runs: ImpactBeaconRun[] = [
+      ...TRAILING_RUNS,
+      run("2026-09-25", 8, {
+        timeAtEffort: effort(
+          { easy: 600, threshold: 1800, marathon: 600 },
+          { easy: 300, threshold: 1200, marathon: 300 },
+        ),
+      }),
+    ];
+    const report = buildImpactBeacon({ plan: makePlan(), runs, asOf: "2026-09-28" });
+
+    const hr = report.metrics.find((metric) => metric.key === "hr_effort");
+    expect(hr?.components.map((component) => component.delta)).toEqual([-74, -2.5, 0]);
+    // The zone variances add up to the metric-level variance.
+    const zoneVariance = (hr?.components ?? []).reduce((sum, component) => sum + (component.delta ?? 0), 0);
+    expect(hr?.delta).toBeCloseTo(zoneVariance, 1);
+
+    const volume = report.metrics.find((metric) => metric.key === "volume");
+    const runMinutes = volume?.components[0];
+    expect(runMinutes?.delta).toBeCloseTo((runMinutes?.actual ?? 0) - (runMinutes?.planned ?? 0), 1);
   });
 
   it("pro-rates the in-progress week on both the planned and actual side", () => {
@@ -807,6 +834,20 @@ describe("formatComponentTarget", () => {
     const targets = buildImpactBeacon({ plan: makePlan(), runs: [], asOf: "2026-09-28" }).targets;
 
     expect(formatComponentTarget({ key: "power_effort" }, "marathon", targets)).toBeNull();
+  });
+});
+
+describe("formatPlanDelta", () => {
+  it("renders the signed variance with the metric unit", () => {
+    expect(formatPlanDelta(41.4, "minutes")).toBe("+41.4 min");
+    expect(formatPlanDelta(-2.5, "miles")).toBe("-2.5 mi");
+    expect(formatPlanDelta(3, "count")).toBe("+3");
+    expect(formatPlanDelta(2, "weeks")).toBe("+2 wk");
+  });
+
+  it("renders zero as a positive variance and null as no variance", () => {
+    expect(formatPlanDelta(0, "minutes")).toBe("+0 min");
+    expect(formatPlanDelta(null, "minutes")).toBeNull();
   });
 });
 

@@ -5,6 +5,7 @@
 // and generates adjustment suggestions based on trends.
 // ============================================================
 
+import { calculateWeekIntensityDistribution } from "./intensity-adjustments";
 import { DailyLog, WeeklyLog, WeeklyProgress, MarathonPlan, WeeklyPlan } from "./models";
 
 // ─── Storage Keys ─────────────────────────────────────────
@@ -145,17 +146,26 @@ export function preserveLoggedPlanDays(
     const workouts = days
       .flatMap((day) => [day.workout, day.secondaryWorkout])
       .filter((workout) => workout !== null && workout !== undefined);
-    const intensityDistribution = { easy: 0, threshold: 0, marathon: 0, vo2: 0 };
     let longRunDistance = 0;
 
     workouts.forEach((workout) => {
+      if (workout.type === "long") longRunDistance = Math.max(longRunDistance, workout.totalDistance);
+    });
+
+    // Bucket intensity from prescribed segments — the same rules the generator
+    // uses — so a quality workout's easy bookends are not counted as quality
+    // miles and marathon or threshold inserts inside a long run are not lost
+    // to easy. Legacy workouts without segments keep the historical
+    // whole-workout mapping so their mileage is not dropped.
+    const intensityDistribution = calculateWeekIntensityDistribution({ ...week, days });
+    for (const workout of workouts) {
+      if (workout.segments && workout.segments.length > 0) continue;
       const mileage = workout.weeklyMileageContribution ?? 0;
       if (workout.type === "threshold") intensityDistribution.threshold += mileage;
       else if (workout.type === "marathon_pace") intensityDistribution.marathon += mileage;
       else if (workout.type === "vo2") intensityDistribution.vo2 += mileage;
       else intensityDistribution.easy += mileage;
-      if (workout.type === "long") longRunDistance = Math.max(longRunDistance, workout.totalDistance);
-    });
+    }
 
     return {
       ...week,
