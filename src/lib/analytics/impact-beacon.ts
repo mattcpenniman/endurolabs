@@ -176,10 +176,15 @@ export interface ImpactBeaconComponent {
   label: string;
   planned: number | null;
   actual: number | null;
+  /** actual - planned when both sides exist; null when either side is missing. */
+  delta: number | null;
   unit: ImpactBeaconUnit;
   /** Effort zone this component splits; absent on non-zone components. */
   zoneKey?: ImpactBeaconEffortZone;
 }
+
+/** Components as the metric builders declare them; `metricStatus` attaches `delta`. */
+type ImpactBeaconComponentInput = Omit<ImpactBeaconComponent, "delta">;
 
 export interface ImpactBeaconMetricStatus {
   key: ReadinessMetricKey;
@@ -688,7 +693,7 @@ function metricStatus(input: {
   actual: number | null;
   dataMissing: boolean;
   evidence: string;
-  components: ImpactBeaconComponent[];
+  components: ImpactBeaconComponentInput[];
   eligible: Set<ReadinessMetricKey>;
 }): ImpactBeaconMetricStatus {
   const promotion = promotionFor(input.key);
@@ -724,7 +729,14 @@ function metricStatus(input: {
     direction,
     dataMissing: input.dataMissing,
     evidence: input.evidence,
-    components: input.components,
+    // Every component carries its own plan-vs-actual variance, computed here
+    // so the effort zones and the plain components can never disagree.
+    components: input.components.map((component) => ({
+      ...component,
+      delta: component.planned !== null && component.actual !== null
+        ? round1(component.actual - component.planned)
+        : null,
+    })),
   };
 }
 
@@ -734,7 +746,7 @@ function volumeMetric(
   eligible: Set<ReadinessMetricKey>,
   labels: ComparisonLabels,
 ): ImpactBeaconMetricStatus {
-  const components: ImpactBeaconComponent[] = [{
+  const components: ImpactBeaconComponentInput[] = [{
     label: "Run minutes",
     planned: planned.minutes,
     actual: actual.minutes,
@@ -766,7 +778,7 @@ function longRunMetric(
   eligible: Set<ReadinessMetricKey>,
   labels: ComparisonLabels,
 ): ImpactBeaconMetricStatus {
-  const components: ImpactBeaconComponent[] = [
+  const components: ImpactBeaconComponentInput[] = [
     {
       label: "Long runs >= 18 mi",
       planned: planned.longRunsAtLeast18,
@@ -860,7 +872,7 @@ function effortMetric(
     ? "the plan has no power zones, so measured power was not bucketed"
     : "no stored sample detail is available to measure it";
 
-  const components: ImpactBeaconComponent[] = [
+  const components: ImpactBeaconComponentInput[] = [
     {
       label: EFFORT_ZONE_LABELS.marathon,
       zoneKey: "marathon",

@@ -19,6 +19,7 @@ import {
   formatGoalPace,
   formatGoalTime,
   formatHeartRateTargets,
+  formatPlanDelta,
   formatPowerTargets,
 } from "@/app/components/plan/beacon-format";
 
@@ -182,43 +183,53 @@ export default function ImpactBeaconCard({ planId, refreshToken = 0 }: ImpactBea
         <span>Status</span>
       </div>
       <div className="divide-y divide-gray-100">
-        {report.metrics.map((metric) => (
-          <div key={metric.key} className="grid grid-cols-[1.8fr_1fr_1fr_1fr] gap-3 px-5 py-3 text-sm">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-medium text-gray-900">{metric.label}</p>
-                <span className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${tierClass[metric.tier]}`}>
-                  {tierLabel[metric.tier]}
-                </span>
+        {report.metrics.map((metric) => {
+          const metricVariance = formatPlanDelta(metric.delta, metric.unit);
+          return (
+            <div key={metric.key} className="grid grid-cols-[1.8fr_1fr_1fr_1fr] gap-3 px-5 py-3 text-sm">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-medium text-gray-900">{metric.label}</p>
+                  <span className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${tierClass[metric.tier]}`}>
+                    {tierLabel[metric.tier]}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-gray-500">{metric.evidence}</p>
+                {metric.components.length > 0 && (
+                  <ul className="mt-1 space-y-0.5 text-xs text-gray-500">
+                    {metric.components.map((component) => {
+                      const target = component.zoneKey
+                        ? formatComponentTarget(metric, component.zoneKey, report.targets)
+                        : null;
+                      const variance = formatPlanDelta(component.delta, component.unit);
+                      return (
+                        <li key={component.label}>
+                          {component.label}
+                          {target ? ` (${target})` : ""}: {formatValue(component.planned, component.unit)} plan /{" "}
+                          {formatValue(component.actual, component.unit)} actual
+                          {variance ? ` (${variance})` : ""}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
-              <p className="mt-1 text-xs text-gray-500">{metric.evidence}</p>
-              {metric.components.length > 0 && (
-                <ul className="mt-1 space-y-0.5 text-xs text-gray-500">
-                  {metric.components.map((component) => {
-                    const target = component.zoneKey
-                      ? formatComponentTarget(metric, component.zoneKey, report.targets)
-                      : null;
-                    return (
-                      <li key={component.label}>
-                        {component.label}
-                        {target ? ` (${target})` : ""}: {formatValue(component.planned, component.unit)} plan /{" "}
-                        {formatValue(component.actual, component.unit)} actual
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              <p className="text-gray-700">{formatValue(metric.planned, metric.unit)}</p>
+              <div>
+                <p className="text-gray-700">{formatValue(metric.actual, metric.unit)}</p>
+                {metricVariance && (
+                  <p className="mt-0.5 text-xs text-gray-400">{metricVariance} vs plan</p>
+                )}
+              </div>
+              <div>
+                <span className={`rounded px-2 py-1 text-xs font-semibold ${!report.planStarted ? "bg-gray-100 text-gray-600" : directionClass[metric.direction]}`}>
+                  {!report.planStarted && metric.direction === "behind" ? "Below opening block" : directionLabel[metric.direction]}
+                </span>
+                <p className="mt-2 text-xs text-gray-500">{formatPercent(metric.completionRatio)} of plan</p>
+              </div>
             </div>
-            <p className="text-gray-700">{formatValue(metric.planned, metric.unit)}</p>
-            <p className="text-gray-700">{formatValue(metric.actual, metric.unit)}</p>
-            <div>
-              <span className={`rounded px-2 py-1 text-xs font-semibold ${!report.planStarted ? "bg-gray-100 text-gray-600" : directionClass[metric.direction]}`}>
-                {!report.planStarted && metric.direction === "behind" ? "Below opening block" : directionLabel[metric.direction]}
-              </span>
-              <p className="mt-2 text-xs text-gray-500">{formatPercent(metric.completionRatio)} of plan</p>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <p className="border-t border-gray-100 px-5 py-3 text-xs text-gray-400">
         Only validated or provisional metrics can be the beacon. Context-only rows are shown for

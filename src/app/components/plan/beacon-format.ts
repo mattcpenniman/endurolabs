@@ -8,6 +8,7 @@ import type {
   ImpactBeaconEffortZone,
   ImpactBeaconMetricStatus,
   ImpactBeaconTargets,
+  ImpactBeaconUnit,
 } from "@/lib/analytics/impact-beacon";
 
 export function formatGoalTime(seconds: number): string {
@@ -63,4 +64,17 @@ export function formatComponentTarget(
       : null;
   }
   return null;
+}
+
+/**
+ * The signed plan-vs-actual variance, e.g. `+41.4 min` or `-2.5 mi`. Zero
+ * renders as `+0` so a row that matches plan still reads as a variance.
+ * Null when either side of the comparison is missing.
+ */
+export function formatPlanDelta(delta: number | null, unit: ImpactBeaconUnit): string | null {
+  if (delta === null) return null;
+  const magnitude = Math.abs(delta);
+  const rounded = Number.isInteger(magnitude) ? `${magnitude}` : magnitude.toFixed(1);
+  const suffix = unit === "miles" ? " mi" : unit === "minutes" ? " min" : unit === "weeks" ? " wk" : "";
+  return `${delta < 0 ? "-" : "+"}${rounded}${suffix}`;
 }
