@@ -5,6 +5,27 @@ import { resizeWorkout } from "./workout-edit";
 type MileageLog = Pick<DailyLog, "weekNumber" | "dayOfWeek" | "completed" | "runId" |
   "plannedWorkoutId" | "isAdditionalRun" | "actualMileage">;
 
+/** Compare the projected or completed week with its pre-adjustment target. */
+export function sundayBalance(week: WeeklyPlan, logs: MileageLog[]): {
+  varianceMileage: number;
+  varianceLabel: string;
+} | null {
+  const adjustment = week.sundayAdjustment;
+  if (!adjustment || adjustment === "manual") return null;
+  const run = week.days.find(day => day.dayOfWeek === "Sunday")?.workout;
+  if (!run || run.id !== adjustment.workoutId || run.totalDistance === adjustment.originalMiles) return null;
+
+  const completed = logs.filter(log => log.weekNumber === week.weekNumber && log.completed);
+  const logged = completed.some(log => (log.plannedWorkoutId ?? log.runId) === run.id);
+  const actual = completed.reduce((sum, log) => sum + log.actualMileage, 0);
+  const originalTarget = week.totalMileage - run.totalDistance + adjustment.originalMiles;
+  const projected = actual + (logged ? 0 : run.totalDistance);
+  return {
+    varianceMileage: Math.round((projected - originalTarget) * 10) / 10,
+    varianceLabel: logged ? "Week vs original plan" : "Projected variance after Sunday",
+  };
+}
+
 export function adjustSunday(week: WeeklyPlan, logs: MileageLog[], today: string): WeeklyPlan | null {
   const sunday = week.days.find(day => day.dayOfWeek === "Sunday");
   const run = sunday?.workout;

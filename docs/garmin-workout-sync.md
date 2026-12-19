@@ -24,6 +24,9 @@ balances a single unlogged Sunday easy or recovery run after all earlier runs
 are logged. For a variance within ±2 mi (extra runs included), it rounds the
 remaining distance to whole miles only when that improves the balance. For
 example, 7 mi becomes 6 mi at +0.8 mi. Corrections use the original distance.
+The WTD plan and actual stay through the logged run. The variance badge shows
+the projected balance against the original weekly target (−0.2 mi here),
+then uses actual Sunday mileage once logged.
 Race weeks, doubles, recorded Sunday activities and manual Sunday edits are
 protected. This uses the same Garmin resync as a run edit. Keep the page open
 through sync; these are page-triggered updates, with no background retry.
