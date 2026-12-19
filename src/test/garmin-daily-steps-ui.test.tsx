@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DailyStepsBadge, DailyStepsRefreshNote, WeeklyStepsBadge, useDailySteps } from "@/app/components/plan/DailySteps";
 import WeeklyPlanCard from "@/app/components/plan/WeeklyPlanCard";
+import { PhaseStats } from "@/app/components/plan/PhaseStats";
 import type { WeeklyPlan } from "@/lib/training/models";
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: ReturnType<typeof createRoot>[] = [];
@@ -28,6 +29,41 @@ async function mount(dates: string[], enabled = true, expanded = true) {
   return { node, root };
 }
 describe("Garmin daily steps UI", () => {
+  it("shares stored steps with collapsed phases and weights pace by distance and HR by duration", async () => {
+    const weeks = [1, 8, 15].map((start, i): WeeklyPlan => {
+      const days = Array.from({ length: 7 }, (_, j) => ({
+        date: `2026-11-${String(start + j).padStart(2, "0")}`, dayOfWeek: "Sunday" as const,
+        workout: null, isRestDay: true, plannedMileage: 0,
+      }));
+      return { weekNumber: i + 1, startDate: days[0].date, endDate: days[6].date, days, phase: "base",
+        totalMileage: 0, isDownWeek: false, longRunDistance: 0,
+        intensityDistribution: { easy: 0, threshold: 0, marathon: 0, vo2: 0 } };
+    });
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) => {
+      const week = weeks.find((w) => url.includes(w.startDate))!;
+      const days = week.days.slice(0, week.weekNumber === 3 ? 6 : 7)
+        .map(({ date }) => ({ localDate: date, totalSteps: week.weekNumber * 1000 }));
+      return { ok: true, json: async () => ({ days }) };
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const node = document.createElement("div");
+    const root = createRoot(node); roots.push(root);
+    await act(async () => root.render(<PhaseStats label="Base" activities={[
+      { distanceMiles: 1, durationSeconds: 600, averageHeartRate: 120 },
+      { distanceMiles: 3, durationSeconds: 1200, averageHeartRate: 150 },
+      { distanceMiles: 10, durationSeconds: 5000, averageHeartRate: 170, excludedFromAnalytics: true },
+    ]}>
+      {weeks.map((week) => <WeeklyPlanCard key={week.weekNumber} week={week} phaseCollapsed isExpanded
+        planId="11111111-1111-4111-8111-111111111111" onToggle={vi.fn()} dailyLogs={[]} onDailyLogSaved={vi.fn()}
+        intensityTargetPercents={{ marathon: 0, threshold: 0, vo2: 0 }} onIntensityTargetChange={vi.fn()} onMileageChange={vi.fn()} />)}
+    </PhaseStats>));
+    expect(node.textContent).toContain("Avg weekly steps 10,500 · 2 complete weeks");
+    expect(node.textContent).toContain("Avg pace 7:30 /mi");
+    expect(node.textContent).toContain("Avg HR 140 bpm");
+    expect(node.textContent).toContain("0/2 runs");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== "POST")).toBe(true);
+  });
   it("omits unknown totals, preserves zero and identifies today's incomplete total accessibly", () => {
     expect(renderToStaticMarkup(<DailyStepsBadge steps={undefined} />)).toBe("");
     expect(renderToStaticMarkup(<DailyStepsBadge steps={0} />)).toContain("0 steps");
