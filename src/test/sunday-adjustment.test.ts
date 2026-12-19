@@ -1,6 +1,6 @@
 /** End-of-week mileage and saved edit resync regressions. */
 import { afterEach, expect, it, vi } from "vitest";
-import { adjustSunday } from "@/lib/training/sunday-adjustment";
+import { adjustSunday, sundayBalance } from "@/lib/training/sunday-adjustment";
 import type { WeeklyPlan, Workout } from "@/lib/training/models";
 import { resyncEdits } from "@/app/components/plan/resync-edits";
 
@@ -25,6 +25,21 @@ it("balances +0.8 once, including the executable step, and uses the baseline on 
   expect(adjustSunday(adjusted, [log], sunday.date)).toBeNull();
   expect(adjustSunday(adjusted, [{ ...log, actualMileage: 6 }], sunday.date)?.days[1].plannedMileage).toBe(8);
   expect(run.totalDistance).toBe(7);
+});
+
+it("projects the rounded Sunday change once, then uses logged Sunday mileage", () => {
+  const adjusted = adjustSunday(week, [log], saturday.date)!;
+  expect(sundayBalance(adjusted, [log])).toEqual({
+    varianceMileage: -0.2, varianceLabel: "Projected variance after Sunday",
+  });
+  const finished = { ...log, dayOfWeek: "Sunday", runId: "sun", actualMileage: 6.2 };
+  expect(sundayBalance(adjusted, [log, finished])).toEqual({
+    varianceMileage: 0, varianceLabel: "Week vs original plan",
+  });
+  const short = { ...log, actualMileage: 6.2 };
+  expect(sundayBalance(adjustSunday(week, [short], saturday.date)!, [short])?.varianceMileage).toBe(0.2);
+  expect(sundayBalance(week, [log])).toBeNull();
+  expect(sundayBalance({ ...adjusted, sundayAdjustment: "manual" }, [log])).toBeNull();
 });
 
 it("includes extra mileage up to two miles and waits for every earlier run", () => {

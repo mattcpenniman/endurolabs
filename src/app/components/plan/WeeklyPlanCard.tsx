@@ -19,6 +19,7 @@ import { RunScoreBadge, RunScoreSummaryBadge } from "./RunScoreDetails";
 import { GarminWorkoutSyncButton } from "./GarminWorkoutSyncButton";
 import { SuggestedRoutes } from "./SuggestedRoutes";
 import { resizeWorkout } from "@/lib/training/workout-edit";
+import { sundayBalance } from "@/lib/training/sunday-adjustment";
 import { DailyStepsBadge, DailyStepsRefreshNote, WeeklyStepsBadge, localToday, useDailySteps } from "./DailySteps";
 import { useUnits } from "@/app/components/units/UnitsProvider";
 import {
@@ -142,6 +143,7 @@ interface WeekToDateSummary {
   plannedMileage: number;
   actualMileage: number;
   varianceMileage: number;
+  varianceLabel: string;
 }
 
 function segmentDistanceLabel(segment: Workout["segments"][number]): string {
@@ -949,7 +951,10 @@ export default function WeeklyPlanCard({
     return {
       plannedMileage: Math.round(plannedMileage * 10) / 10,
       actualMileage: Math.round(actualMileage * 10) / 10,
-      varianceMileage: Math.round((actualMileage - plannedMileage) * 10) / 10,
+      ...(sundayBalance(week, weekLogs) ?? {
+        varianceMileage: Math.round((actualMileage - plannedMileage) * 10) / 10,
+        varianceLabel: "WTD variance",
+      }),
     };
   };
 
@@ -1288,7 +1293,7 @@ export default function WeeklyPlanCard({
                               WTD actual {formatMiles(collapsedWeekToDateSummary.actualMileage)} mi
                             </span>
                             <span className={`rounded px-2 py-1 ${collapsedWeekToDateSummary.varianceMileage === 0 ? "bg-slate-100 text-slate-700" : collapsedWeekToDateSummary.varianceMileage > 0 ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>
-                              WTD variance {formatMileageDelta(collapsedWeekToDateSummary.varianceMileage)}
+                              {collapsedWeekToDateSummary.varianceLabel} {formatMileageDelta(collapsedWeekToDateSummary.varianceMileage)}
                             </span>
                             <span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">
                               Miles to go {formatMiles(Math.max(0, adjustedMileage - (actualMileage ?? 0)))} mi
@@ -1557,7 +1562,7 @@ export default function WeeklyPlanCard({
                                       WTD actual {formatMiles(weekToDateSummary.actualMileage)} mi
                                     </span>
                                     <span className={`rounded px-2 py-1 ${weekToDateSummary.varianceMileage === 0 ? "bg-slate-100 text-slate-700" : weekToDateSummary.varianceMileage > 0 ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>
-                                      WTD variance {formatMileageDelta(weekToDateSummary.varianceMileage)}
+                                      {weekToDateSummary.varianceLabel} {formatMileageDelta(weekToDateSummary.varianceMileage)}
                                     </span>
                                     <span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">
                                       Miles to go {formatMiles(Math.max(0, adjustedMileage - (actualMileage ?? 0)))} mi
