@@ -461,7 +461,7 @@ function PlanPageContent(): React.ReactNode {
     fetch("/api/integrations/garmin/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ planId: plan.id }),
+      body: JSON.stringify({ planId: plan.id, automatic: true }),
     })
       .catch(() => null)
       .then(() => loadGarminConnection(plan.id))

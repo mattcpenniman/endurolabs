@@ -12,6 +12,7 @@ const STORAGE_KEY = "endurlab-theme";
 const OPEN_CURRENT_PLAN_EVENT = "endurlab-open-current-plan";
 
 interface CurrentUser {
+  currentPlanId: string | null;
   email: string;
   name: string | null;
 }
@@ -28,10 +29,32 @@ export default function Header() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     fetch("/api/auth/me")
       .then((response) => (response.ok ? response.json() : { user: null }))
-      .then((data: { user: CurrentUser | null }) => setUser(data.user))
+      .then(({ user }: { user: CurrentUser | null }) => {
+        if (cancelled) return;
+        setUser(user);
+        if (!user) return;
+        // Plan and Stats sequence their own refresh with plan-specific reads.
+        const { pathname, searchParams } = new URL(window.location.href);
+        if (pathname === "/stats" && user.currentPlanId) return;
+        if (pathname === "/plan" && (searchParams.has("plan")
+          || (user.currentPlanId && searchParams.get("view") === "current"))) return;
+        void fetch("/api/integrations/garmin/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ automatic: true }),
+        }).then(async (response) => {
+          if (!response.ok) return;
+          const result = await response.json();
+          if (!cancelled && (result.synced || result.details?.imported)) {
+            window.dispatchEvent(new Event("endurolab-garmin-refreshed"));
+          }
+        }).catch(() => { /* Keep stored data available offline. */ });
+      })
       .catch(() => setUser(null));
+    return () => { cancelled = true; };
   }, []);
 
   const toggleTheme = () => {

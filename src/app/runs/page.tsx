@@ -39,6 +39,11 @@ function RunHistory(): React.ReactNode {
 
   useEffect(() => { setSearch(searchParams.get("q") ?? ""); }, [queryString]);
   useEffect(() => {
+    const reload = () => setRefresh(value => value + 1);
+    window.addEventListener("endurolab-garmin-refreshed", reload);
+    return () => window.removeEventListener("endurolab-garmin-refreshed", reload);
+  }, []);
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
