@@ -24,7 +24,8 @@ it("loads on demand and highlights the shared stretch when switching routes", as
     expect(fetcher).not.toHaveBeenCalled();
     await act(async () => node.querySelector("button")!.click());
     expect(fetcher).toHaveBeenCalledWith("/api/plan/current/route-suggestions?date=2099-01-01&workoutId=pm",
-      { cache: "no-store" });
+      { cache: "no-store", headers: { "X-Route-Roads": "lookup" } });
+    expect(node.textContent).toContain("Road names unavailable");
     expect(node.textContent).toContain("8.05 km");
     await act(async () => node.querySelectorAll("button")[2].click());
     expect(node.textContent).toContain("Map point 12");
@@ -35,7 +36,7 @@ it("loads on demand and highlights the shared stretch when switching routes", as
       efforts: [{ date: "2026-01-02", secondsPerKm: 303 }, { date: "2026-01-01", secondsPerKm: 314 }],
     }] }]));
     const button = (label: string) => Array.from(node.querySelectorAll("button")).find(b => b.textContent?.includes(label))!;
-    await act(async () => button("Find road names").click());
+    await act(async () => button("Retry road lookup").click());
     expect(fetcher.mock.calls[1][1].headers).toEqual({ "X-Route-Roads": "lookup" });
     expect(node.textContent).toContain("Bay Road Loop");
     expect(node.textContent).toContain("5:03 /km");

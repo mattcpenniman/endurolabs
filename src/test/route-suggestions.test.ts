@@ -20,6 +20,22 @@ function trace(date: string, ...corners: [number, number][]): LoggedRoute {
 
 describe("route suggestions", () => {
   const east = trace("2026-01-01", [1000, 0], [0, 0]);
+  it("distinguishes two north loops with the same main roads and initial heading", () => {
+    const a = trace("2026-12-18", [0, 2400], [600, 2400], [600, 0], [0, 0]);
+    const b = trace("2026-12-09", [0, 2400], [-800, 2400], [-800, 0], [0, 0]);
+    const gps = suggestRoutes([a, b], 6200);
+    expect(gps.map(r => r.name)).toEqual(["North Loop · starts north (A)", "North Loop · starts north (B)"]);
+    expect(suggestRoutes([b, a], 6400)[0].name).toBe(gps[1].name);
+    const roads = new RoadIndex([
+      { id: 1, name: "Main Street", geometry: [{ lat: 0, lon: 1 }, { lat: 0.022, lon: 1 }] },
+      { id: 2, name: "Park Road", geometry: [{ lat: 0.022, lon: 1.0054 }, { lat: 0, lon: 1.0054 }] },
+      { id: 3, name: "Park Road", geometry: [{ lat: 0.022, lon: 0.9928 }, { lat: 0, lon: 0.9928 }] },
+      { id: 4, name: "Bay Trail", geometry: [{ lat: 0, lon: 1 }, { lat: 0, lon: 1.0054 }] },
+      { id: 5, name: "Hill Lane", geometry: [{ lat: 0, lon: 1 }, { lat: 0, lon: 0.9928 }] },
+    ]);
+    const named = suggestRoutes([a, b], 6200, roads);
+    expect(named.map(r => r.name)).toEqual(["Main Street – Park Road Loop via Bay Trail", "Main Street – Park Road Loop via Hill Lane"]);
+  });
   it("groups repeated routes and names them independently of workout distance", () => {
     const [route, other] = suggestRoutes([east, { ...east, date: "2026-01-02" }], 1900);
     expect(other).toBeUndefined();

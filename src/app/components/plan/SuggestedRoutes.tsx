@@ -18,7 +18,8 @@ export function SuggestedRoutes({ planId, date, workoutId, miles, units }: Props
   const [open, setOpen] = useState(false);
   const [routes, setRoutes] = useState<RouteSuggestion[]>();
   const [failed, setFailed] = useState(false);
-  const [roads, setRoads] = useState<"idle" | "loading" | "loaded" | "missing">("idle");
+  const [loading, setLoading] = useState(false);
+  const hasRoads = routes?.some(r => r.steps?.length);
   const [selected, setSelected] = useState(0);
   const [point, setPoint] = useState<number | null>(null);
   const route = routes?.[selected];
@@ -26,30 +27,24 @@ export function SuggestedRoutes({ planId, date, workoutId, miles, units }: Props
   const distance = (meters: number): string =>
     `${(meters / (units === "metric" ? 1000 : METERS_PER_MILE)).toFixed(2)} ${paceUnitAbbr(units)}`;
 
-  async function load(lookup = false): Promise<void> {
+  async function load(): Promise<void> {
     setOpen(true);
     setFailed(false);
-    if (lookup) setRoads("loading");
+    setLoading(true);
     try {
       const query = new URLSearchParams({ date, workoutId });
       const response = await fetch(`/api/plan/${planId}/route-suggestions?${query}`, {
-        cache: "no-store", ...(lookup && { headers: { "X-Route-Roads": "lookup" } }),
+        cache: "no-store", headers: { "X-Route-Roads": "lookup" },
       });
       if (!response.ok) throw new Error();
       const results: RouteSuggestion[] = await response.json();
-      if (lookup && !results.some(r => r.steps)) {
-        setRoads("missing");
-        return;
-      }
-      if (lookup) {
-        setRoads("loaded");
-        setSelected(0);
-        setPoint(results[0].joinIndex ?? null);
-      }
+      setSelected(0);
+      setPoint(results[0]?.joinIndex ?? null);
       setRoutes(results);
     } catch {
-      if (lookup) setRoads("missing");
-      else setFailed(true);
+      if (!routes) setFailed(true);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -60,10 +55,11 @@ export function SuggestedRoutes({ planId, date, workoutId, miles, units }: Props
         onClick={() => open ? setOpen(false) : routes ? setOpen(true) : void load()}>
         {open ? "Hide suggested routes" : "Show suggested routes"}
       </button>
+      {!routes && !open && <p>Includes road names and past paces. OpenFreeMap receives requests for the surrounding map area.</p>}
       {open && (
         <div className="mt-2 space-y-2 rounded-lg border bg-white p-3">
           {failed ? <p role="alert">Couldn’t load routes. <button type="button" onClick={() => void load()} className="underline">Try again</button></p>
-            : !routes ? <p role="status">Checking recent GPS runs…</p>
+            : !routes ? <p role="status">Matching recent runs to roads and trails…</p>
             : !route ? <p>No recent GPS routes or shared stretches close to {distance(miles * METERS_PER_MILE)}.</p>
             : <>
               <p>Planned: {distance(miles * METERS_PER_MILE)} · Choose a route to preview</p>
@@ -77,17 +73,18 @@ export function SuggestedRoutes({ planId, date, workoutId, miles, units }: Props
                   </button>
                 ))}
               </div>
-              {roads === "loaded" ? (
-                <p>Roads © <a className="underline" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
+              {hasRoads ? (
+                <p><a className="underline" href="https://openfreemap.org">OpenFreeMap</a>{" "}
+                  © <a className="underline" href="https://www.openmaptiles.org/">OpenMapTiles</a>{" "}
+                  · Data from <a className="underline" href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.
                   {" "}Combinations require a shared mapped road or trail.</p>
               ) : (
                 <div className="rounded bg-slate-50 p-2">
-                  <button type="button" className="font-semibold text-enduro-700 underline" disabled={roads === "loading"}
-                    onClick={() => void load(true)}>
-                    {roads === "loading" ? "Finding roads…" : "Find road names and past paces"}
+                  <p role="status">Road names unavailable. Showing GPS suggestions only.</p>
+                  <button type="button" className="font-semibold text-enduro-700 underline" disabled={loading}
+                    onClick={() => void load()}>
+                    {loading ? "Finding roads…" : "Retry road lookup"}
                   </button>
-                  <p>Looks up the general area via OpenStreetMap’s Overpass API. GPS tracks stay on our server for matching.</p>
-                  {roads === "missing" && <p role="status">No road matches available. Showing GPS suggestions only.</p>}
                 </div>
               )}
               {route.finishDate && <p>Start on the {route.date} route and follow the {route.finishDate} finish
@@ -118,7 +115,7 @@ export function SuggestedRoutes({ planId, date, workoutId, miles, units }: Props
                     ))}
                   </ol>
                 </div>
-              ) : roads === "loaded" && <p>No named stretches found for this route.</p>}
+              ) : hasRoads && <p>No named stretches found for this route.</p>}
             </>}
         </div>
       )}

@@ -81,16 +81,47 @@ function similar(a: LoggedRoute, b: LoggedRoute, roads?: RoadIndex): boolean {
   return true;
 }
 
+function compass(start: RoutePoint, far: RoutePoint): string {
+  const bearing = Math.atan2((far.longitude - start.longitude) * Math.cos(start.latitude * Math.PI / 180),
+    far.latitude - start.latitude);
+  return ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"]
+    [(Math.round(bearing * 4 / Math.PI) + 8) % 8];
+}
+
 function named(route: LoggedRoute, finishDate?: string, joinIndex?: number): RouteSuggestion {
   const start = route.points[0];
   const far = route.points.reduce((best, p) => distance(start, p) > distance(start, best) ? p : best);
-  const bearing = Math.atan2((far.longitude - start.longitude) * Math.cos(start.latitude * Math.PI / 180),
-    far.latitude - start.latitude);
-  const direction = ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"]
-    [(Math.round(bearing * 4 / Math.PI) + 8) % 8];
+  const direction = compass(start, far);
   const shape = distance(start, pointAt(route, 1)) > 150 ? "Point-to-point"
     : distance(pointAt(route, 0.25), pointAt(route, 0.75)) < 100 ? "Out-and-back" : "Loop";
   return { ...route, name: `${direction} ${shape}`, finishDate, joinIndex };
+}
+
+/** Prefer a distinguishing road, then the way out, then a stable distance-ordered variant. */
+function distinguish(routes: RouteSuggestion[]): void {
+  const groups = new Map<string, RouteSuggestion[]>();
+  for (const route of routes) {
+    const group = groups.get(route.name) ?? [];
+    group.push(route);
+    groups.set(route.name, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    for (const route of group) {
+      const unique = route.steps?.filter(step => step.road && !group.some(other =>
+        other !== route && other.steps?.some(s => s.road === step.road)))
+        .sort((a, b) => b.meters - a.meters)[0];
+      const outbound = compass(route.points[0], pointAt(route, 0.1)).toLowerCase();
+      route.name += unique ? ` via ${unique.road}` : ` · starts ${outbound}`;
+    }
+    const ordered = group.sort((a, b) => a.meters - b.meters
+      || pointAt(a, 0.5).latitude - pointAt(b, 0.5).latitude
+      || pointAt(a, 0.5).longitude - pointAt(b, 0.5).longitude);
+    for (const name of new Set(ordered.map(route => route.name))) {
+      const tied = ordered.filter(route => route.name === name);
+      if (tied.length > 1) tied.forEach((route, i) => { route.name += ` (${String.fromCharCode(65 + i)})`; });
+    }
+  }
 }
 
 export function suggestRoutes(history: LoggedRoute[], target: number, roads?: RoadIndex): RouteSuggestion[] {
@@ -131,7 +162,7 @@ export function suggestRoutes(history: LoggedRoute[], target: number, roads?: Ro
           if (meters - prefix < target * 0.2 || (best && Math.abs(meters - target) >= error(best))) continue;
           if (roads) {
             const way = roads.match(a[i - 1], a[i]);
-            if (!way || roads.match(b[j - 1], b[j])?.id !== way.id) continue;
+            if (!way || roads.match(b[j - 1], b[j]) !== way) continue;
           }
           const candidate = { date: first.date, meters, points: a.slice(0, i + 1).concat(b.slice(j + 1)) };
           if (!routes.some(r => similar(candidate, r, roads))) best = named(candidate, second.date, i);
@@ -147,5 +178,6 @@ export function suggestRoutes(history: LoggedRoute[], target: number, roads?: Ro
     if (result.length === 3) break;
   }
   if (roads) addDirections(result, tracks, roads);
+  distinguish(result);
   return result;
 }
