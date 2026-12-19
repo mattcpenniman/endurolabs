@@ -5,6 +5,7 @@ import { conn } from "@/lib/db/client";
 import { loadImpactBeaconPlan } from "@/lib/analytics/plan-impact-beacon-loader";
 import { suggestRoutes, type LoggedRoute } from "@/lib/activities/route-suggestions";
 import { METERS_PER_MILE } from "@/lib/units/format";
+import { loadRoads } from "@/lib/activities/osm-roads";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
   const user = await getCurrentUser();
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     )
     SELECT c.local_date AS date, c.distance_meters AS meters,
       json_agg(json_build_object('latitude', p.latitude, 'longitude', p.longitude,
-        'elevationMeters', p.elevation_meters) ORDER BY p.elapsed_seconds) AS points
+        'elevationMeters', p.elevation_meters, 'elapsedSeconds', p.elapsed_seconds) ORDER BY p.elapsed_seconds) AS points
     FROM candidates c CROSS JOIN LATERAL (
       SELECT DISTINCT ON (elapsed_seconds / 5) elapsed_seconds, latitude, longitude, elevation_meters
       FROM activity_samples WHERE activity_id = c.id AND latitude IS NOT NULL AND longitude IS NOT NULL
@@ -44,5 +45,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     ) p
     GROUP BY c.id, c.local_date, c.distance_meters, c.start_time_gmt
     ORDER BY c.start_time_gmt DESC, c.id`;
-  return NextResponse.json(suggestRoutes(history, target), { headers: { "Cache-Control": "private, no-store" } });
+  let routes = suggestRoutes(history, target);
+  if (request.headers.get("X-Route-Roads") === "lookup") {
+    const roads = await loadRoads(routes);
+    if (roads) {
+      const matched = suggestRoutes(history, target, roads);
+      if (matched.some(route => route.steps)) routes = matched;
+    }
+  }
+  const previews = routes.map(route => ({
+    ...route, points: route.points.map(({ latitude, longitude, elevationMeters }) => ({ latitude, longitude, elevationMeters })),
+  }));
+  return NextResponse.json(previews, { headers: { "Cache-Control": "private, no-store" } });
 }
