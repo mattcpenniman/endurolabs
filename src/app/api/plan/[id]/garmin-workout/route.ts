@@ -69,7 +69,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     return NextResponse.json({ error: "Save this plan before syncing" }, { status: 400 });
   }
-  let body: { workoutId?: string; date?: string; expectedWorkout?: unknown; target?: "pace" | "power" };
+  let body: { workoutId?: string; date?: string; expectedWorkout?: unknown; target?: "pace" | "power"; resyncOnly?: boolean };
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request" }, { status: 400 }); }
   if (!body || typeof body.workoutId !== "string" || !body.workoutId || body.workoutId.length > 255 ||
       typeof body.date !== "string" || ![undefined, "pace", "power"].includes(body.target)) {
@@ -100,8 +100,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const [existing] = await sql<Array<{ state: WorkoutSyncState }>>`
       select state from garmin_workout_exports where user_id=${user.id} and plan_id=${id} and source_workout_id=${workout.id}`;
     let state = existing?.state ?? {};
-    const { payload, fingerprint } = plannedWorkoutVersion(user.id, id, workout, date, secondary, body.target ?? "pace", state,
+    let target = body.target ?? "pace";
+    if (body.resyncOnly) {
+      if (state.pending || state.creation) return NextResponse.json({ error: "Needs reconciliation" }, { status: 409 });
+      if (!state.confirmed) return NextResponse.json({ skipped: true });
+      target = state.confirmed.payload.workoutSegments.some(segment =>
+        segment.workoutSteps.some(step => step.targetType.workoutTargetTypeKey === "power.zone")) ? "power" : "pace";
+    }
+    const { payload, fingerprint } = plannedWorkoutVersion(user.id, id, workout, date, secondary, target, state,
       Boolean(day.secondaryWorkout && !["rest", "strength", "cross_training"].includes(day.secondaryWorkout.type)), true, true, plan.paceZones?.easy);
+    if (body.resyncOnly && state.confirmed?.fingerprint === fingerprint) return NextResponse.json({ skipped: true });
     const [connection] = await sql<Array<{ encrypted_tokens: string; status: string }>>`
       select encrypted_tokens, status from garmin_connections where user_id=${user.id}`;
     if (!connection || connection.status !== "connected") {

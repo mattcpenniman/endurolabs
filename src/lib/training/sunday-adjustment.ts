@@ -1,0 +1,51 @@
+/** Balance a single Sunday easy run against completed Monday–Saturday mileage. */
+import type { DailyLog, WeeklyPlan } from "./models";
+import { resizeWorkout } from "./workout-edit";
+
+type MileageLog = Pick<DailyLog, "weekNumber" | "dayOfWeek" | "completed" | "runId" |
+  "plannedWorkoutId" | "isAdditionalRun" | "actualMileage">;
+
+export function adjustSunday(week: WeeklyPlan, logs: MileageLog[], today: string): WeeklyPlan | null {
+  const sunday = week.days.find(day => day.dayOfWeek === "Sunday");
+  const run = sunday?.workout;
+  const prior = week.sundayAdjustment;
+  if (!sunday || !run || prior === "manual" || (prior && prior.workoutId !== run.id) ||
+      sunday.isRestDay || sunday.secondaryWorkout || week.days.some(day => day.isRaceDay || day.workout?.type === "race") ||
+      !["easy", "recovery"].includes(run.type) || run.segments.length !== 1 ||
+      !["easy", "recovery"].includes(run.segments[0].type) || !run.segments[0].distance ||
+      run.segments[0].repetitions || !(run.estimatedDuration > 0) || !(run.totalDistance > 0)) return null;
+  const date = sunday.date.slice(0, 10);
+  const daysUntil = (Date.parse(date) - Date.parse(today)) / 86400000;
+  if (![0, 1].includes(daysUntil)) return null;
+
+  const entries = logs.filter(log => log.weekNumber === week.weekNumber);
+  if (!entries.length || entries.some(log => !log.completed || log.dayOfWeek === "Sunday" ||
+      log.runId === run.id || log.plannedWorkoutId === run.id)) return null;
+  let planned = 0;
+  for (const day of week.days) {
+    if (day === sunday) continue;
+    for (const workout of [day.workout, day.secondaryWorkout]) {
+      if (!workout || !workout.weeklyMileageContribution) continue;
+      if (!entries.some(log => !log.isAdditionalRun && log.dayOfWeek === day.dayOfWeek &&
+          (log.plannedWorkoutId ?? log.runId) === workout.id)) return null;
+      planned += workout.weeklyMileageContribution;
+    }
+  }
+  const variance = Math.round((entries.reduce((sum, log) => sum + log.actualMileage, 0) - planned) * 100) / 100;
+  if (!Number.isFinite(variance) || Math.abs(variance) > 2) return null;
+  const originalMiles = prior?.originalMiles ?? run.totalDistance;
+  const rounded = Math.round(originalMiles - variance);
+  const miles = Math.abs(rounded - originalMiles) <= 2 &&
+    Math.abs(rounded - originalMiles + variance) < Math.abs(variance) ? rounded : originalMiles;
+  if (miles < 1 || miles === run.totalDistance) return null;
+  const workout = resizeWorkout(run, miles, run.estimatedDuration);
+  if (miles > originalMiles && (workout.estimatedDuration > (run.type === "recovery" ? 60 : 150) ||
+      miles > Math.max(8, (week.totalMileage + originalMiles - run.totalDistance) * 0.2))) return null;
+  const delta = miles - run.totalDistance;
+  return {
+    ...week, sundayAdjustment: { workoutId: run.id, originalMiles },
+    days: week.days.map(day => day === sunday ? { ...day, workout, plannedMileage: miles } : day),
+    totalMileage: week.totalMileage + delta,
+    intensityDistribution: { ...week.intensityDistribution, easy: week.intensityDistribution.easy + delta },
+  };
+}

@@ -182,6 +182,7 @@ export interface DailyPlan {
 // ─── Weekly Plan ───────────────────────────────────────────
 
 export interface WeeklyPlan {
+  sundayAdjustment?: { workoutId: string; originalMiles: number } | "manual";
   weekNumber: number;
   startDate: string;
   endDate: string;

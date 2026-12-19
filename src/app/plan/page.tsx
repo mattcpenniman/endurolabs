@@ -18,6 +18,9 @@ import OnboardingForm from "@/app/components/onboarding/OnboardingForm";
 import PlanOverviewCard from "@/app/components/plan/PlanOverviewCard";
 import PaceZonesCard from "@/app/components/plan/PaceZonesCard";
 import WeeklyPlanCard from "@/app/components/plan/WeeklyPlanCard";
+import { localToday } from "@/app/components/plan/DailySteps";
+import { resyncEdits } from "@/app/components/plan/resync-edits";
+import { adjustSunday } from "@/lib/training/sunday-adjustment";
 import RaceDayPlanCard from "@/app/components/plan/RaceDayPlanCard";
 import GoalScorecard from "@/app/components/plan/GoalScorecard";
 import ImpactBeaconCard from "@/app/components/plan/ImpactBeaconCard";
@@ -270,6 +273,8 @@ function PlanPageContent(): React.ReactNode {
   const [activePlanTab, setActivePlanTab] = useState<PlanTab>(() => resolvedRequestedPlanTab ?? "overview");
   const [dailyLogRefresh, setDailyLogRefresh] = useState(0);
   const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
+  const [editNotice, setEditNotice] = useState({ planId: "", message: "" });
+  const adjustmentRequest = React.useRef("");
   const [garminConnection, setGarminConnection] = useState<GarminConnectionStatus>(EMPTY_GARMIN_STATUS);
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [shareLinkUrl, setShareLinkUrl] = useState<string | null>(null);
@@ -382,6 +387,39 @@ function PlanPageContent(): React.ReactNode {
       isMounted = false;
     };
   }, [plan?.id, dailyLogRefresh]);
+
+  useEffect(() => {
+    if (!plan || plan.id !== activePlanId || !dailyLogs.length || isLoading || isSaving) return;
+    const today = localToday();
+    const week = plan.weeks.find(candidate => adjustSunday(candidate, dailyLogs, today));
+    if (!week) return;
+    const planId = plan.id;
+    const key = JSON.stringify([planId, today, week.weekNumber, dailyLogs.map(log => [log.runId, log.actualMileage, log.completed])]);
+    if (adjustmentRequest.current === key) return;
+    adjustmentRequest.current = key;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/plan/${planId}/adjust-sunday`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ today, weekNumber: week.weekNumber }),
+        });
+        if (!response.ok) throw new Error();
+        const result = await response.json() as { week: WeeklyPlan; peakWeeklyMileage: number } | null;
+        if (!result) return;
+        setPlan(current => current?.id === planId ? {
+          ...current, peakWeeklyMileage: result.peakWeeklyMileage,
+          weeks: current.weeks.map(w => w === week ? result.week : w),
+        } : current);
+        const miles = result.week.days.find(day => day.dayOfWeek === "Sunday")?.workout?.totalDistance;
+        const message = `Sunday adjusted to ${miles} mi for this week’s mileage variance.`;
+        setEditNotice({ planId, message });
+        const status = await resyncEdits(planId, week, result.week);
+        setEditNotice({ planId, message: `${message} ${status}` });
+      } catch {
+        setEditNotice({ planId, message: "Could not confirm Sunday’s adjustment. Reload the plan to check." });
+      }
+    })();
+  }, [plan, activePlanId, dailyLogs, isLoading, isSaving]);
 
   useEffect(() => {
     if (!plan?.id) {
@@ -1126,6 +1164,12 @@ function PlanPageContent(): React.ReactNode {
       const savedPlan = await persistPlan(updatedPlan, planName);
       if (!savedPlan) throw new Error("Plan change could not be saved");
       setPlan(savedPlan);
+      const before = plan.weeks.find(w => w.weekNumber === updatedWeek.weekNumber);
+      const after = savedPlan.weeks.find(w => w.weekNumber === updatedWeek.weekNumber);
+      if (before && after) {
+        setEditNotice({ planId: plan.id, message: "Plan saved. Checking Garmin…" });
+        void resyncEdits(plan.id, before, after).then(message => setEditNotice({ planId: plan.id, message }));
+      }
     } catch {
       throw new Error("Plan change could not be saved");
     }
@@ -1700,6 +1744,11 @@ function PlanPageContent(): React.ReactNode {
   return (
     <div className="section-padding">
       <div className="container-narrow">
+        {editNotice.planId === plan.id && editNotice.message && (
+          <p role="status" className="sticky top-2 z-20 mb-3 rounded bg-slate-100 p-3 text-sm text-slate-900">
+            {editNotice.message}
+          </p>
+        )}
         {/* Header */}
         <div className="mb-8 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="min-w-0">

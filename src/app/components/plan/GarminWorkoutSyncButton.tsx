@@ -48,8 +48,18 @@ export function GarminWorkoutSyncButton({ planId, date, workout, disabled = fals
       });
     };
     read();
+    const invalidate = (): void => {
+      reads.delete(`/api/plan/${planId}/garmin-workout?target=${target}`);
+      setResult(null);
+      setRefresh(value => value + 1);
+    };
+    window.addEventListener("garmin-workouts-updated", invalidate);
     window.addEventListener("focus", read);
-    return () => { active = false; window.removeEventListener("focus", read); };
+    return () => {
+      active = false;
+      window.removeEventListener("focus", read);
+      window.removeEventListener("garmin-workouts-updated", invalidate);
+    };
   }, [planId, target, signature, workout.id, running, refresh]);
   if (!running) return null;
   const sync = async (): Promise<void> => {
