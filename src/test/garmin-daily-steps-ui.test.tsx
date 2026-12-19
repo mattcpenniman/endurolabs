@@ -30,7 +30,8 @@ async function mount(dates: string[], enabled = true, expanded = true) {
 }
 describe("Garmin daily steps UI", () => {
   it("shares stored steps with collapsed phases and weights pace by distance and HR by duration", async () => {
-    const weeks = [1, 8, 15].map((start, i): WeeklyPlan => {
+    vi.setSystemTime(new Date(2026, 10, 20, 12));
+    const weeks = [1, 8, 15, 22].map((start, i): WeeklyPlan => {
       const days = Array.from({ length: 7 }, (_, j) => ({
         date: `2026-11-${String(start + j).padStart(2, "0")}`, dayOfWeek: "Sunday" as const,
         workout: null, isRestDay: true, plannedMileage: 0,
@@ -48,15 +49,20 @@ describe("Garmin daily steps UI", () => {
     vi.stubGlobal("fetch", fetcher);
     const node = document.createElement("div");
     const root = createRoot(node); roots.push(root);
-    await act(async () => root.render(<PhaseStats label="Base" activities={[
+    const renderPhase = (visibleWeeks: WeeklyPlan[]) => root.render(<PhaseStats label="Base" activities={[
       { distanceMiles: 1, durationSeconds: 600, averageHeartRate: 120 },
       { distanceMiles: 3, durationSeconds: 1200, averageHeartRate: 150 },
       { distanceMiles: 10, durationSeconds: 5000, averageHeartRate: 170, excludedFromAnalytics: true },
     ]}>
-      {weeks.map((week) => <WeeklyPlanCard key={week.weekNumber} week={week} phaseCollapsed isExpanded
+      {visibleWeeks.map((week) => <WeeklyPlanCard key={week.weekNumber} week={week} phaseCollapsed isExpanded
         planId="11111111-1111-4111-8111-111111111111" onToggle={vi.fn()} dailyLogs={[]} onDailyLogSaved={vi.fn()}
         intensityTargetPercents={{ marathon: 0, threshold: 0, vo2: 0 }} onIntensityTargetChange={vi.fn()} onMileageChange={vi.fn()} />)}
-    </PhaseStats>));
+    </PhaseStats>);
+    await act(async () => renderPhase(weeks.slice(2)));
+    expect(node.textContent).toContain("Avg weekly steps 18,000 so far · 1 week (1 partial)");
+    await act(async () => renderPhase(weeks));
+    expect(node.textContent).toContain("Avg weekly steps 13,000 so far · 3 weeks (1 partial)");
+    await act(async () => renderPhase(weeks.slice(0, 2)));
     expect(node.textContent).toContain("Avg weekly steps 10,500 · 2 complete weeks");
     expect(node.textContent).toContain("Avg pace 7:30 /mi");
     expect(node.textContent).toContain("Avg HR 140 bpm");

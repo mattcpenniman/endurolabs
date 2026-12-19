@@ -462,12 +462,13 @@ export default function WeeklyPlanCard(props: WeeklyPlanCardProps): React.JSX.El
   const dailySteps = useDailySteps(dates, saved, !phaseCollapsed && isExpanded);
   const report = React.useContext(ReportWeekSteps);
   const summary = saved && report ? summarizeWeeklySteps(dates, dailySteps.totals, localToday()) : null;
-  const total = summary?.totalDays === 7 && !summary.partial ? summary.totalSteps : null;
+  const total = summary?.totalSteps ?? null;
+  const partial = summary?.totalDays !== 7 || summary.partial;
   useEffect(() => {
     if (!report || total === null) return;
-    report(week.weekNumber, total);
+    report(week.weekNumber, { total, partial });
     return () => report(week.weekNumber, null);
-  }, [report, week.weekNumber, total]);
+  }, [report, week.weekNumber, total, partial]);
   return phaseCollapsed ? null : <WeekContent {...props} dailySteps={dailySteps} />;
 }
 
