@@ -31,8 +31,7 @@ import LongRunProgressionChart from "@/app/components/charts/LongRunProgressionC
 import IntensityDistributionChart from "@/app/components/charts/IntensityDistributionChart";
 import RunTrendChart from "@/app/components/charts/RunTrendChart";
 import GarminActivityMapCard from "@/app/components/plan/GarminActivityMapCard";
-import { RunScoreSummaryBadge } from "@/app/components/plan/RunScoreDetails";
-import { summarizeRunScores } from "@/lib/analytics/run-score";
+import { PhaseStats } from "@/app/components/plan/PhaseStats";
 import { GarminConnectionStatus } from "@/lib/activities/models";
 import { generateRaceDayPlan } from "@/lib/training/race-day-plan";
 import { calculatePaceZones, calculatePowerZones } from "@/lib/training/zone-calculator";
@@ -1988,12 +1987,14 @@ function PlanPageContent(): React.ReactNode {
                           </span>
                         </div>
                       </button>
-                      <RunScoreSummaryBadge label={phase.name} summary={summarizeRunScores(planActivities.filter((activity) => activity.weekNumber !== null && activity.weekNumber >= phase.weekRange[0] && activity.weekNumber <= phase.weekRange[1]))} />
-                      {isPhaseExpanded && (
-                        <div id={phaseWeeksId} className="space-y-3">
+                      <PhaseStats key={plan.id} label={phase.name} activities={planActivities.filter(
+                        (activity) => weeks.some((week) => week.weekNumber === activity.weekNumber)
+                      )}>
+                        <div id={phaseWeeksId} hidden={!isPhaseExpanded} className="space-y-3">
                           {weeks.map((week) => (
                             <WeeklyPlanCard
                               key={week.weekNumber}
+                              phaseCollapsed={!isPhaseExpanded}
                               planId={plan.id}
                               isCurrentPlan={activePlanId === plan.id}
                               week={week}
@@ -2012,7 +2013,7 @@ function PlanPageContent(): React.ReactNode {
                             />
                           ))}
                         </div>
-                      )}
+                      </PhaseStats>
                     </section>
                   );
                 })}

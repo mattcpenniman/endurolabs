@@ -16,6 +16,8 @@ import { formatPlanDate } from "@/lib/training/date-utils";
 import { RunActivity } from "@/lib/activities/models";
 import { summarizeRunScores } from "@/lib/analytics/run-score";
 import { RunScoreBadge, RunScoreSummaryBadge } from "./RunScoreDetails";
+import { ReportWeekSteps } from "./PhaseStats";
+import { summarizeWeeklySteps } from "@/lib/garmin/daily-steps";
 import { GarminWorkoutSyncButton } from "./GarminWorkoutSyncButton";
 import { SuggestedRoutes } from "./SuggestedRoutes";
 import { resizeWorkout } from "@/lib/training/workout-edit";
@@ -30,6 +32,7 @@ import {
 } from "@/lib/units/format";
 
 interface WeeklyPlanCardProps {
+  phaseCollapsed?: boolean;
   planId: string;
   isCurrentPlan?: boolean;
   week: WeeklyPlan;
@@ -452,7 +455,24 @@ function DailyLogControls({
   );
 }
 
-export default function WeeklyPlanCard({
+export default function WeeklyPlanCard(props: WeeklyPlanCardProps): React.JSX.Element | null {
+  const { week, planId, isExpanded, phaseCollapsed } = props;
+  const dates = week.days.map((day) => day.date);
+  const saved = /^[0-9a-f-]{36}$/i.test(planId);
+  const dailySteps = useDailySteps(dates, saved, !phaseCollapsed && isExpanded);
+  const report = React.useContext(ReportWeekSteps);
+  const summary = saved && report ? summarizeWeeklySteps(dates, dailySteps.totals, localToday()) : null;
+  const total = summary?.totalDays === 7 && !summary.partial ? summary.totalSteps : null;
+  useEffect(() => {
+    if (!report || total === null) return;
+    report(week.weekNumber, total);
+    return () => report(week.weekNumber, null);
+  }, [report, week.weekNumber, total]);
+  return phaseCollapsed ? null : <WeekContent {...props} dailySteps={dailySteps} />;
+}
+
+function WeekContent({
+  dailySteps,
   planId,
   isCurrentPlan,
   week,
@@ -468,9 +488,8 @@ export default function WeeklyPlanCard({
   onWeekUpdate,
   onMileageChange,
   onActivityClick,
-}: WeeklyPlanCardProps) {
+}: WeeklyPlanCardProps & { dailySteps: ReturnType<typeof useDailySteps> }) {
   const { units } = useUnits();
-  const dailySteps = useDailySteps(week.days.map((day) => day.date), /^[0-9a-f-]{36}$/i.test(planId), isExpanded);
   const [localDays, setLocalDays] = useState<DailyPlan[]>(
     [...week.days].sort((a, b) => dayDisplayOrder[a.dayOfWeek] - dayDisplayOrder[b.dayOfWeek])
   );
