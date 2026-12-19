@@ -21,7 +21,7 @@ export function sundayBalance(week: WeeklyPlan, logs: MileageLog[]): {
   const originalTarget = week.totalMileage - run.totalDistance + adjustment.originalMiles;
   const projected = actual + (logged ? 0 : run.totalDistance);
   return {
-    varianceMileage: Math.round((projected - originalTarget) * 10) / 10,
+    varianceMileage: Math.round((projected - originalTarget) * 100) / 100,
     varianceLabel: logged ? "Week vs original plan" : "Projected variance after Sunday",
   };
 }
@@ -55,9 +55,10 @@ export function adjustSunday(week: WeeklyPlan, logs: MileageLog[], today: string
   const variance = Math.round((entries.reduce((sum, log) => sum + log.actualMileage, 0) - planned) * 100) / 100;
   if (!Number.isFinite(variance) || Math.abs(variance) > 2) return null;
   const originalMiles = prior?.originalMiles ?? run.totalDistance;
-  const rounded = Math.round(originalMiles - variance);
-  const miles = Math.abs(rounded - originalMiles) <= 2 &&
-    Math.abs(rounded - originalMiles + variance) < Math.abs(variance) ? rounded : originalMiles;
+  // Work in logged hundredths so an exact quarter never rounds up from floating-point noise.
+  const remainingHundredths = Math.round((originalMiles - variance) * 100);
+  const rounded = Math.ceil(remainingHundredths / 25) / 4;
+  const miles = Math.abs(rounded - originalMiles) <= 2 ? rounded : originalMiles;
   if (miles < 1 || miles === run.totalDistance) return null;
   const workout = resizeWorkout(run, miles, run.estimatedDuration);
   if (miles > originalMiles && (workout.estimatedDuration > (run.type === "recovery" ? 60 : 150) ||
