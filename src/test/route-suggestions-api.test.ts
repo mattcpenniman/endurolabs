@@ -3,8 +3,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/plan/[id]/route-suggestions/route";
+import { RoadIndex } from "@/lib/activities/road-index";
 
-const { auth, plan, query } = vi.hoisted(() => ({ auth: vi.fn(), plan: vi.fn(), query: vi.fn() }));
+const { auth, plan, query, loadRoads } = vi.hoisted(() => ({
+  auth: vi.fn(), plan: vi.fn(), query: vi.fn(), loadRoads: vi.fn(),
+}));
+vi.mock("@/lib/activities/osm-roads", () => ({ loadRoads }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: auth }));
 vi.mock("@/lib/analytics/plan-impact-beacon-loader", () => ({ loadImpactBeaconPlan: plan }));
 vi.mock("@/lib/db/client", () => ({ conn: query }));
@@ -33,6 +37,7 @@ it("rejects anonymous, non-current, unowned and ineligible requests before readi
   expect((await request("current", future, "am")).status).toBe(404);
   expect((await request("current", future, "unknown")).status).toBe(404);
   expect(query).not.toHaveBeenCalled();
+  expect(loadRoads).not.toHaveBeenCalled();
 });
 
 it("uses the owned second workout distance and prevents response caching", async () => {
@@ -41,4 +46,25 @@ it("uses the owned second workout distance and prevents response caching", async
   expect(query).toHaveBeenCalledWith(expect.anything(), "runner", expect.closeTo(8046.72));
   expect(response.headers.get("Cache-Control")).toContain("no-store");
   expect(await response.json()).toEqual([]);
+});
+
+it("requires explicit lookup, falls back on failure, and keeps sample timings private", async () => {
+  const points = Array.from({ length: 321 }, (_, i) => ({
+    latitude: 0, longitude: 1 + Math.min(i, 320 - i) * 25 / 111195, elapsedSeconds: i * 8, elevationMeters: null,
+  }));
+  query.mockResolvedValue([{ date: "2025-01-01", meters: 8000, points }]);
+  const lookup = () => GET(new NextRequest(`https://example.org/?date=${future}&workoutId=pm`, {
+    headers: { "X-Route-Roads": "lookup" },
+  }), { params: Promise.resolve({ id: "current" }) });
+  const gps = await (await request()).json();
+  expect(loadRoads).not.toHaveBeenCalled();
+  expect(gps[0].points[0]).not.toHaveProperty("elapsedSeconds");
+  expect(await (await lookup()).json()).toEqual(gps);
+  loadRoads.mockResolvedValueOnce(new RoadIndex([{
+    id: 123, name: "Park Trail", geometry: [{ lat: 0, lon: 1 }, { lat: 0, lon: 1.04 }],
+  }]));
+  const [result] = await (await lookup()).json();
+  expect(result.name).toBe("Park Trail Out-and-back");
+  expect(result.steps[0].efforts[0].secondsPerKm).toBeCloseTo(320);
+  expect(result.points[0]).not.toHaveProperty("elapsedSeconds");
 });
