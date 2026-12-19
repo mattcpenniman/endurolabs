@@ -1,0 +1,37 @@
+/** Route previews load on request and keep selection local to the workout. */
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import { SuggestedRoutes } from "@/app/components/plan/SuggestedRoutes";
+
+vi.mock("@/app/components/plan/GarminActivityLeafletMap", () => ({
+  default: ({ selectedIndex }: { selectedIndex: number | null }) => <div>Map point {selectedIndex}</div>,
+}));
+
+it("loads on demand and highlights the shared stretch when switching routes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const first = { name: "North Loop", date: "2026-01-01", meters: 8046, points: [] };
+  const fetcher = vi.fn().mockResolvedValue(Response.json([
+    first, { ...first, name: "East Loop", finishDate: "2026-01-02", joinIndex: 12 },
+  ]));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await act(async () => root.render(
+      <SuggestedRoutes planId="current" date="2099-01-01" workoutId="pm" miles={5} units="metric" />
+    ));
+    expect(fetcher).not.toHaveBeenCalled();
+    await act(async () => node.querySelector("button")!.click());
+    expect(fetcher).toHaveBeenCalledWith("/api/plan/current/route-suggestions?date=2099-01-01&workoutId=pm",
+      { cache: "no-store" });
+    expect(node.textContent).toContain("8.05 km");
+    await act(async () => node.querySelectorAll("button")[2].click());
+    expect(node.textContent).toContain("Map point 12");
+    expect(node.textContent).toContain("2026-01-02");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

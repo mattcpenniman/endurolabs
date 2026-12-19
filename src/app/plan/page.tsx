@@ -1946,6 +1946,7 @@ function PlanPageContent(): React.ReactNode {
                             <WeeklyPlanCard
                               key={week.weekNumber}
                               planId={plan.id}
+                              isCurrentPlan={activePlanId === plan.id}
                               week={week}
                               isExpanded={expandedWeeks.has(week.weekNumber)}
                               onToggle={() => toggleWeek(week.weekNumber)}
