@@ -7,7 +7,12 @@ import { formatPaceWithUnit } from "@/lib/units/format";
 import { useUnits } from "../units/UnitsProvider";
 import { RunScoreSummaryBadge } from "./RunScoreDetails";
 
-export const ReportWeekSteps = createContext<((week: number, steps: number | null) => void) | null>(null);
+interface WeekSteps {
+  total: number;
+  partial: boolean;
+}
+
+export const ReportWeekSteps = createContext<((week: number, steps: WeekSteps | null) => void) | null>(null);
 
 export function PhaseStats({ label, activities, children }: {
   label: string;
@@ -15,8 +20,8 @@ export function PhaseStats({ label, activities, children }: {
   children: React.ReactNode;
 }): React.JSX.Element {
   const { units } = useUnits();
-  const [weekly, setWeekly] = useState<Record<number, number>>({});
-  const report = useCallback((week: number, steps: number | null) => {
+  const [weekly, setWeekly] = useState<Record<number, WeekSteps>>({});
+  const report = useCallback((week: number, steps: WeekSteps | null) => {
     setWeekly((current) => {
       if ((current[week] ?? null) === steps) return current;
       const next = { ...current };
@@ -26,7 +31,8 @@ export function PhaseStats({ label, activities, children }: {
     });
   }, []);
   const totals = Object.values(weekly);
-  const steps = totals.length ? Math.round(totals.reduce((sum, n) => sum + n, 0) / totals.length) : null;
+  const partial = totals.filter((week) => week.partial).length;
+  const steps = totals.length ? Math.round(totals.reduce((sum, week) => sum + week.total, 0) / totals.length) : null;
   let miles = 0, seconds = 0, beatsPerMinuteSeconds = 0, heartSeconds = 0;
   for (const run of activities) {
     if (run.excludedFromAnalytics || !(run.durationSeconds > 0)) continue;
@@ -46,7 +52,8 @@ export function PhaseStats({ label, activities, children }: {
       {miles > 0 && <span className={badge}>Avg pace {formatPaceWithUnit(seconds / 60 / miles, units)}</span>}
       {heartSeconds > 0 && <span className={badge}>Avg HR {Math.round(beatsPerMinuteSeconds / heartSeconds)} bpm</span>}
       {steps !== null && <span className={badge}>
-        Avg weekly steps {steps.toLocaleString("en-US")} · {totals.length} complete {totals.length === 1 ? "week" : "weeks"}
+        Avg weekly steps {steps.toLocaleString("en-US")}{partial > 0 && " so far"} · {totals.length} {partial === 0 && "complete "}{totals.length === 1 ? "week" : "weeks"}
+        {partial > 0 && ` (${partial} partial)`}
       </span>}
     </div>
     {children}

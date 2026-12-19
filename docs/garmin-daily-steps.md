@@ -18,6 +18,10 @@ for implementation validation.
 
 ## Product behavior
 
+- Phase averages use each week's recorded step total, including the current week
+  and weeks with missing days. Weeks without data are skipped; a recorded zero
+  counts. “So far” and the partial-week count flag incomplete coverage. No steps
+  are projected for missing or future days.
 - Saved plan weeks load persisted daily totals through today on initial display,
   even when collapsed, so available weekly steps badges show without opening them.
   Expanding a week also imports that week's dates through today. Older weeks
