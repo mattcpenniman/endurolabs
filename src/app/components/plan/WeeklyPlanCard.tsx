@@ -277,7 +277,10 @@ function buildUpdatedWeek(baseWeek: WeeklyPlan, days: DailyPlan[]): WeeklyPlan {
   const metrics = calculateWeekMetrics(days);
   return {
     ...baseWeek,
-    days,
+    days: days.map(day => ({
+      ...day,
+      plannedMileage: (day.workout?.weeklyMileageContribution ?? 0) + (day.secondaryWorkout?.weeklyMileageContribution ?? 0),
+    })),
     ...metrics,
   };
 }
@@ -692,45 +695,38 @@ export default function WeeklyPlanCard({
 
     let updatedWorkout: Workout;
     try {
-      updatedWorkout = {
-        ...resizeWorkout(existingWorkout, editor.totalDistance, editor.estimatedDuration),
-        title: editor.title.trim() || existingWorkout.title,
-      };
+      updatedWorkout = resizeWorkout(existingWorkout, editor.totalDistance, editor.estimatedDuration);
+      if (editor.title.trim() && editor.title.trim() !== existingWorkout.title) {
+        updatedWorkout = { ...updatedWorkout, title: editor.title.trim() };
+      }
     } catch (error) {
       window.alert(error instanceof Error ? error.message : "Unable to update workout");
       return;
     }
 
     const nextDays = localDays.map((day) => ({ ...day }));
-    nextDays[location.dayIndex] = { ...nextDays[location.dayIndex] };
-    if (location.slot === "workout") {
-      nextDays[location.dayIndex].workout = nextDays[location.dayIndex].secondaryWorkout ?? null;
-      nextDays[location.dayIndex].secondaryWorkout = null;
-      nextDays[location.dayIndex].isRestDay = !nextDays[location.dayIndex].workout;
-    } else {
-      nextDays[location.dayIndex].secondaryWorkout = null;
-    }
-
     const targetIndex = nextDays.findIndex((day) => day.dayOfWeek === editor.targetDayOfWeek);
     if (targetIndex < 0) return;
-
-    nextDays[targetIndex] = { ...nextDays[targetIndex] };
-    if (!nextDays[targetIndex].workout) {
-      nextDays[targetIndex].workout = updatedWorkout;
-      nextDays[targetIndex].isRestDay = false;
-    } else if (!nextDays[targetIndex].secondaryWorkout) {
-      nextDays[targetIndex].secondaryWorkout = updatedWorkout;
-    } else if (targetIndex === location.dayIndex && location.slot === "workout") {
-      nextDays[targetIndex].workout = updatedWorkout;
-    } else if (targetIndex === location.dayIndex && location.slot === "secondaryWorkout") {
-      nextDays[targetIndex].secondaryWorkout = updatedWorkout;
+    const source = nextDays[location.dayIndex];
+    const target = nextDays[targetIndex];
+    if (targetIndex === location.dayIndex) {
+      // Preserve AM/PM order when resizing a double.
+      source[location.slot] = updatedWorkout;
     } else {
-      return;
+      if (target.workout && target.secondaryWorkout) return;
+      if (location.slot === "workout") source.workout = source.secondaryWorkout ?? null;
+      source.secondaryWorkout = null;
+      source.isRestDay = !source.workout;
+      if (target.workout) target.secondaryWorkout = updatedWorkout;
+      else target.workout = updatedWorkout;
+      target.isRestDay = false;
     }
 
     try {
-      if (onWeekUpdate) await onWeekUpdate(buildUpdatedWeek(week, nextDays));
-      setLocalDays(nextDays);
+      const updated = buildUpdatedWeek(week, nextDays);
+      if (sourceDay.dayOfWeek === "Sunday" || editor.targetDayOfWeek === "Sunday") updated.sundayAdjustment = "manual";
+      if (onWeekUpdate) await onWeekUpdate(updated);
+      else setLocalDays(updated.days);
       setEditingRunId(null);
       setRunEditors((prev) => { const next = { ...prev }; delete next[runId]; return next; });
     } catch {

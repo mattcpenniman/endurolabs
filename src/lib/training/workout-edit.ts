@@ -29,13 +29,19 @@ export function resizeWorkout(workout: Workout, distance: number, duration: numb
     if (!Number.isFinite(minutes) || minutes <= 0) throw new Error("Timed resizing requires a pace or duration for every segment.");
     timeScale = duration / minutes;
   }
+  const nextDistance = distanceChanged ? distance : workout.totalDistance * ratio;
+  const miles = String(Math.round(nextDistance * 100) / 100);
   return {
     ...workout,
-    totalDistance: distanceChanged ? distance : workout.totalDistance * ratio,
+    title: workout.title.replace(/^\d+(?:\.\d+)?(?= mi (?:Easy|Recovery)\b)/, miles),
+    totalDistance: nextDistance,
     estimatedDuration: durationChanged ? duration : workout.estimatedDuration * ratio,
     weeklyMileageContribution: workout.weeklyMileageContribution * ratio,
     segments: workout.segments.map((segment) => {
       const resized = { ...segment };
+      if (workout.segments.length === 1) {
+        resized.description = segment.description.replace(/^(Easy run|Recovery jog) — \d+(?:\.\d+)? miles\b/, `$1 — ${miles} miles`);
+      }
       if (durationChanged) {
         resized.duration = (segment.duration ?? segment.distance! * segment.pace!) * timeScale;
         delete resized.distance;

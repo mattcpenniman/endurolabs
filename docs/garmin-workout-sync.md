@@ -13,6 +13,21 @@ saved record. Unsaved workout edits are labeled **Save changes before syncing**.
 These labels compare the saved export with the plan; they do not poll Garmin
 or confirm watch delivery. Status refreshes after a sync and on window focus.
 
+Saving a run edit (day, distance, duration or title) automatically updates
+previously synced Garmin workouts, including affected AM/PM labels. The last
+confirmed pace or power mode is retained. First exports still require explicit
+sync. If Garmin fails, the plan stays saved; check the run's status and retry
+in its original target mode. Resolve pending writes before making more edits.
+
+When the current plan opens or logs refresh on Saturday or Sunday, EnduroLab
+balances a single unlogged Sunday easy or recovery run after all earlier runs
+are logged. For a variance within ±2 mi (extra runs included), it rounds the
+remaining distance to whole miles only when that improves the balance. For
+example, 7 mi becomes 6 mi at +0.8 mi. Corrections use the original distance.
+Race weeks, doubles, recorded Sunday activities and manual Sunday edits are
+protected. This uses the same Garmin resync as a run edit. Keep the page open
+through sync; these are page-triggered updates, with no background retry.
+
 Both single-run and full-plan sync include a **180–190 steps/minute cadence goal**
 as Garmin's secondary target on every executable running step, including warm-up,
 cool-down and between-rep running recovery (excluding the walk/jog full-recovery

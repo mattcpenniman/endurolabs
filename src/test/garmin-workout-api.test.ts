@@ -20,12 +20,12 @@ function request(value: unknown = body, origin?: string): NextRequest {
     method: "POST", body: JSON.stringify(value), headers: origin ? { Origin: origin } : {},
   });
 }
-function database(options: { owned?: boolean; locked?: boolean; connected?: boolean; easyRange?: { min: number; max: number } } = {}) {
+function database(options: { owned?: boolean; locked?: boolean; connected?: boolean; easyRange?: { min: number; max: number }; state?: unknown } = {}) {
   const sql = Object.assign(vi.fn(async (parts: TemplateStringsArray) => {
     const query = parts.join("?");
     if (query.includes("pg_try_advisory_lock")) return [{ ok: options.locked !== false }];
     if (query.includes("from plans")) return options.owned === false ? [] : [{ plan_data: { paceZones: options.easyRange ? { easy: options.easyRange } : undefined, weeks: [{ days: [{ date: body.date, workout, isRestDay: false }] }] } }];
-    if (query.includes("from garmin_workout_exports")) return [];
+    if (query.includes("from garmin_workout_exports")) return options.state ? [{ state: options.state }] : [];
     if (query.includes("from garmin_connections")) return options.connected === false ? [] : [{ encrypted_tokens: "sealed", status: "connected" }];
     return [];
   }), { release: vi.fn(), json: vi.fn((value: unknown) => value) });
@@ -43,6 +43,29 @@ describe("Planned Garmin workout API", () => {
       await journal.save({ confirmed: { ...version, workoutId: 42 } });
       return { workoutId: 42, date: version.date, verified: true };
     });
+  });
+  it("automatic resync never creates a workout or replays an unresolved export", async () => {
+    database();
+    expect(await (await POST(request({ ...body, resyncOnly: true }), context)).json()).toEqual({ skipped: true });
+    database({ state: { pending: { phase: "moving" } } });
+    expect((await POST(request({ ...body, resyncOnly: true }), context)).status).toBe(409);
+    expect(mocks.restore).not.toHaveBeenCalled();
+    expect(mocks.sync).not.toHaveBeenCalled();
+  });
+  it("keeps a confirmed power prescription and stops when the new run lacks watts", async () => {
+    database({ state: { confirmed: { workoutId: 42, payload: { description: "EnduroLab export abc",
+      workoutSegments: [{ workoutSteps: [{ targetType: { workoutTargetTypeKey: "power.zone" } }] }] } } } });
+    expect((await POST(request({ ...body, resyncOnly: true }), context)).status).toBe(409);
+    expect(mocks.sync).not.toHaveBeenCalled();
+  });
+  it("resyncs a changed confirmed workout and skips an unchanged fingerprint", async () => {
+    const confirmed = { workoutId: 42, payload: { description: "EnduroLab export abc", workoutSegments: [] } };
+    database({ state: { confirmed } });
+    expect((await POST(request({ ...body, resyncOnly: true }), context)).status).toBe(200);
+    expect(mocks.sync).toHaveBeenCalledOnce();
+    database({ state: { confirmed: { ...confirmed, ...mocks.sync.mock.calls[0][2] } } });
+    expect(await (await POST(request({ ...body, resyncOnly: true }), context)).json()).toEqual({ skipped: true });
+    expect(mocks.sync).toHaveBeenCalledOnce();
   });
   it("POST exports the saved plan Easy range rather than a single segment pace", async () => {
     database({ easyRange: { min: 8 + 20 / 60, max: 7 + 50 / 60 } });
