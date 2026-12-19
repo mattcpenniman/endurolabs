@@ -9,8 +9,10 @@ import { useEffect, useRef } from "react";
 import type { CircleMarker, Map as LeafletMap } from "leaflet";
 import type { ActivityChartSample } from "@/lib/activities/models";
 
+type MapSample = Pick<ActivityChartSample, "latitude" | "longitude" | "elevationMeters">;
+
 interface GarminActivityLeafletMapProps {
-  samples: ActivityChartSample[];
+  samples: MapSample[];
   selectedIndex: number | null;
   onPointSelect: (index: number) => void;
 }
@@ -29,7 +31,7 @@ function elevationColor(value: number | null | undefined, min: number, max: numb
   return `hsl(${hue} 72% 40%)`;
 }
 
-function routePoints(samples: ActivityChartSample[]): RoutePoint[] {
+function routePoints(samples: MapSample[]): RoutePoint[] {
   const elevations = samples
     .map((sample) => sample.elevationMeters)
     .filter((value): value is number => typeof value === "number");

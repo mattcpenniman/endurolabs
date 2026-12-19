@@ -17,6 +17,7 @@ import { RunActivity } from "@/lib/activities/models";
 import { summarizeRunScores } from "@/lib/analytics/run-score";
 import { RunScoreBadge, RunScoreSummaryBadge } from "./RunScoreDetails";
 import { GarminWorkoutSyncButton } from "./GarminWorkoutSyncButton";
+import { SuggestedRoutes } from "./SuggestedRoutes";
 import { resizeWorkout } from "@/lib/training/workout-edit";
 import { DailyStepsBadge, DailyStepsRefreshNote, WeeklyStepsBadge, localToday, useDailySteps } from "./DailySteps";
 import { useUnits } from "@/app/components/units/UnitsProvider";
@@ -29,6 +30,7 @@ import {
 
 interface WeeklyPlanCardProps {
   planId: string;
+  isCurrentPlan?: boolean;
   week: WeeklyPlan;
   isExpanded: boolean;
   onToggle: () => void;
@@ -447,6 +449,7 @@ function DailyLogControls({
 
 export default function WeeklyPlanCard({
   planId,
+  isCurrentPlan,
   week,
   isExpanded,
   onToggle,
@@ -1398,6 +1401,13 @@ export default function WeeklyPlanCard({
                                   {Math.floor(entry.workout.estimatedDuration / 60)}h {entry.workout.estimatedDuration % 60}min
                                 </p>
                                 {renderWorkoutSegments(entry.workout, units)}
+                                {isCurrentPlan && day.date && toDateKey(day.date) > todayStr &&
+                                  entry.workout.type !== "race" && entry.workout.totalDistance > 0 &&
+                                  !syncedActivity && !entry.log?.completed && editingRunId !== entry.runId && (
+                                  <SuggestedRoutes key={`${planId}:${day.date}:${entry.workout.id}:${entry.workout.totalDistance}`}
+                                    planId={planId} date={toDateKey(day.date)} workoutId={entry.workout.id}
+                                    miles={entry.workout.totalDistance} units={units} />
+                                )}
                                 <GarminWorkoutSyncButton planId={planId} date={day.date} workout={entry.workout}
                                   disabled={editingRunId === entry.runId} />
                               </>
