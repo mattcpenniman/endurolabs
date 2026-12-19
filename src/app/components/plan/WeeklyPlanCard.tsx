@@ -19,7 +19,7 @@ import { RunScoreBadge, RunScoreSummaryBadge } from "./RunScoreDetails";
 import { GarminWorkoutSyncButton } from "./GarminWorkoutSyncButton";
 import { SuggestedRoutes } from "./SuggestedRoutes";
 import { resizeWorkout } from "@/lib/training/workout-edit";
-import { sundayBalance } from "@/lib/training/sunday-adjustment";
+import { sundayBalance, weeklyMileageTarget } from "@/lib/training/sunday-adjustment";
 import { DailyStepsBadge, DailyStepsRefreshNote, WeeklyStepsBadge, localToday, useDailySteps } from "./DailySteps";
 import { useUnits } from "@/app/components/units/UnitsProvider";
 import {
@@ -479,7 +479,8 @@ export default function WeeklyPlanCard({
   const [editingRunId, setEditingRunId] = useState<string | null>(null);
   const [runEditors, setRunEditors] = useState<Record<string, RunEditorState>>({});
   const [dayExpansionOverrides, setDayExpansionOverrides] = useState<Record<string, boolean>>({});
-  const [mileageDraft, setMileageDraft] = useState(String(week.totalMileage));
+  const weeklyTarget = weeklyMileageTarget(week);
+  const [mileageDraft, setMileageDraft] = useState(String(weeklyTarget));
   const [isAdjustingMileage, setIsAdjustingMileage] = useState(false);
   const [mileageError, setMileageError] = useState<string | null>(null);
   const orderedDays = useMemo(
@@ -493,8 +494,8 @@ export default function WeeklyPlanCard({
   }, [week.days]);
 
   useEffect(() => {
-    setMileageDraft(String(week.totalMileage));
-  }, [week.totalMileage]);
+    setMileageDraft(String(weeklyTarget));
+  }, [weeklyTarget]);
 
   useEffect(() => {
     setDayExpansionOverrides({});
@@ -736,15 +737,15 @@ export default function WeeklyPlanCard({
     }
   };
 
-  const adjustedMileage = localDays.reduce(
+  const displayedMileage = weeklyTarget !== week.totalMileage ? weeklyTarget : localDays.reduce(
     (sum, day) =>
       sum +
       (day.workout?.weeklyMileageContribution ?? 0) +
       (day.secondaryWorkout?.weeklyMileageContribution ?? 0),
     0
   );
-  const calculatedMileage = week.calculatedMileage ?? week.totalMileage;
-  const mileageAdjustment = Math.round((week.totalMileage - calculatedMileage) * 100) / 100;
+  const calculatedMileage = week.calculatedMileage ?? weeklyTarget;
+  const mileageAdjustment = Math.round((weeklyTarget - calculatedMileage) * 100) / 100;
   const phaseDetail = phaseDetails[week.phase];
   const qualityTotals = [
     { label: "T", value: week.intensityDistribution.threshold, className: "bg-amber-50 text-amber-700" },
@@ -800,8 +801,8 @@ export default function WeeklyPlanCard({
       ? Math.round((manualMileage + weekActivities.reduce((sum, activity) => sum + activity.distanceMiles, 0)) * 10) / 10
       : null;
   const variancePct =
-    actualMileage !== null && adjustedMileage > 0
-      ? Math.round(((actualMileage - adjustedMileage) / adjustedMileage) * 100)
+    actualMileage !== null && displayedMileage > 0
+      ? Math.round(((actualMileage - displayedMileage) / displayedMileage) * 100)
       : null;
   const varianceClass =
     variancePct === null
@@ -974,8 +975,8 @@ export default function WeeklyPlanCard({
     }
 
     const roundedMileage = Math.round(targetMileage * 4) / 4;
-    if (roundedMileage === week.totalMileage) {
-      setMileageDraft(String(week.totalMileage));
+    if (roundedMileage === weeklyTarget) {
+      setMileageDraft(String(weeklyTarget));
       return;
     }
 
@@ -1038,7 +1039,7 @@ export default function WeeklyPlanCard({
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-600">
             <span className="font-medium">
-              {formatMiles(adjustedMileage)} mi total
+              {formatMiles(displayedMileage)} mi total
             </span>
             {mileageAdjustment !== 0 && (
               <span className={`rounded px-2 py-1 font-medium ${
@@ -1140,7 +1141,7 @@ export default function WeeklyPlanCard({
                   disabled={
                     weekIsFullyLogged ||
                     isAdjustingMileage ||
-                    Math.round(Number(mileageDraft) * 4) / 4 === week.totalMileage
+                    Math.round(Number(mileageDraft) * 4) / 4 === weeklyTarget
                   }
                   className="rounded-lg bg-enduro-600 px-4 py-2 text-sm font-semibold text-white hover:bg-enduro-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -1296,7 +1297,7 @@ export default function WeeklyPlanCard({
                               {collapsedWeekToDateSummary.varianceLabel} {formatMileageDelta(collapsedWeekToDateSummary.varianceMileage)}
                             </span>
                             <span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">
-                              Miles to go {formatMiles(Math.max(0, adjustedMileage - (actualMileage ?? 0)))} mi
+                              Miles to go {formatMiles(Math.max(0, displayedMileage - (actualMileage ?? 0)))} mi
                             </span>
                           </>
                         )}
@@ -1565,7 +1566,7 @@ export default function WeeklyPlanCard({
                                       {weekToDateSummary.varianceLabel} {formatMileageDelta(weekToDateSummary.varianceMileage)}
                                     </span>
                                     <span className="rounded bg-indigo-50 px-2 py-1 text-indigo-700">
-                                      Miles to go {formatMiles(Math.max(0, adjustedMileage - (actualMileage ?? 0)))} mi
+                                      Miles to go {formatMiles(Math.max(0, displayedMileage - (actualMileage ?? 0)))} mi
                                     </span>
                                   </>
                                 )}
