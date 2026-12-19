@@ -9,3 +9,13 @@ The private preview considers the 24 closest distances among your last 60 eligib
 New combinations use a first leg from one run and the finish of another. They must share roughly 100 m in the same direction and finish within 150 m of the start. Distances are estimates based on each leg’s share of its original recorded distance. Nearby paths can be separated by barriers, elevation or traffic. Check access and conditions before running.
 
 Previews leave your plan, activity history and Garmin workouts unchanged. They are unavailable on public shares. Opening the interactive map requests map tiles from OpenStreetMap as it does for logged runs.
+
+## Road names and past paces
+
+Choose **Find road names and past paces** to match the suggestions against [OpenStreetMap contributors’ data](https://www.openstreetmap.org/copyright). The server requests named roads and trails from the public Overpass API for a rectangle rounded outward to a 0.05° grid. This reveals the general area. The lookup sends no GPS tracks, activity dates, account details or workout IDs. Matching runs locally on the application server. Up to four areas of public road geometry are cached in memory per server process for 24 hours; restarting clears the cache. Only one external lookup can run at a time, with at least 15 seconds between starts.
+
+GPS suggestions remain available if the lookup fails, is busy, covers more than 0.2° on either axis, returns too much data, or finds no named stretches. With road matching, a combined route must join on the same mapped way. Some combinations may disappear. A road name or connection does not guarantee pedestrian access, grade-level crossings or safety.
+
+The route name uses up to two roads or trails with the most distance, rounded to 100 m for ranking, plus the route shape. The outline shows an approximate starting heading and distance for each stretch. Select one to mark its start on the map. Use it for orientation; it does not provide turn-by-turn navigation.
+
+For named stretches of at least 200 m, the outline shows the latest two matching elapsed paces from the same candidate history. A match requires the same name, distance within 10%, and nine corresponding positions within 35 m in traversal order. Only the first matching effort per activity counts. Estimates use interpolated elapsed time, including stops, and the corresponding fraction of the recorded run distance. Outbound and return legs are compared separately.

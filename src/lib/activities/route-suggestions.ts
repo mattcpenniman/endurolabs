@@ -1,5 +1,9 @@
 /** Distance-matched GPS previews. Never infer roads between unrelated tracks. */
+import { addDirections, type RoadStep } from "./road-directions";
+import type { RoadIndex } from "./road-index";
+
 export interface RoutePoint {
+  elapsedSeconds?: number;
   latitude: number;
   longitude: number;
   elevationMeters: number | null;
@@ -12,6 +16,7 @@ export interface LoggedRoute {
 }
 
 export interface RouteSuggestion extends LoggedRoute {
+  steps?: RoadStep[];
   name: string;
   finishDate?: string;
   joinIndex?: number;
@@ -24,27 +29,35 @@ function distance(a: RoutePoint, b: RoutePoint): number {
 
 // Normalize different recording rates to roughly 25 m between preview points.
 function prepare(route: LoggedRoute): LoggedRoute | null {
-  const points: RoutePoint[] = [];
-  let length = 0;
+  const lengths: number[] = [];
+  let total = 0;
   for (const [i, point] of route.points.entries()) {
     if (!(Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180)
       || (!point.latitude && !point.longitude)) return null;
     const step = i ? distance(route.points[i - 1], point) : 0;
     if (step > 100) return null;
-    if (!i) points.push(point);
-    while (length + step >= points.length * 25) {
+    total += step;
+    lengths.push(total);
+  }
+  if (total < 225 || Math.abs(total - route.meters) > route.meters * 0.12) return null;
+  // Evenly distribute the final partial interval so elapsed splits and distances agree.
+  const count = Math.round(total / 25);
+  const points: RoutePoint[] = [route.points[0]];
+  for (let i = 1; i < lengths.length; i++) {
+    const point = route.points[i];
+    while (points.length < count && lengths[i] >= points.length * total / count) {
       const previous = route.points[i - 1];
-      const fraction = (points.length * 25 - length) / step;
+      const fraction = (points.length * total / count - lengths[i - 1]) / (lengths[i] - lengths[i - 1]);
       points.push({
         latitude: previous.latitude + fraction * (point.latitude - previous.latitude),
         longitude: previous.longitude + fraction * (point.longitude - previous.longitude),
         elevationMeters: point.elevationMeters,
+        elapsedSeconds: previous.elapsedSeconds == null || point.elapsedSeconds == null ? undefined
+          : previous.elapsedSeconds + fraction * (point.elapsedSeconds - previous.elapsedSeconds),
       });
     }
-    length += step;
   }
-  if (points.length < 10 || Math.abs(length - route.meters) > route.meters * 0.12) return null;
-  points[points.length - 1] = route.points[route.points.length - 1];
+  points.push(route.points[route.points.length - 1]);
   return { ...route, points };
 }
 
@@ -52,10 +65,18 @@ function pointAt(route: LoggedRoute, fraction: number): RoutePoint {
   return route.points[Math.round((route.points.length - 1) * fraction)];
 }
 
-function similar(a: LoggedRoute, b: LoggedRoute): boolean {
+function similar(a: LoggedRoute, b: LoggedRoute, roads?: RoadIndex): boolean {
   if (Math.abs(a.meters - b.meters) > a.meters * 0.05) return false;
+  let differentRoads = 0;
   for (let i = 0; i <= 16; i++) {
     if (distance(pointAt(a, i / 16), pointAt(b, i / 16)) > 100) return false;
+    if (roads && i < 16) {
+      const ai = Math.round((a.points.length - 1) * i / 16);
+      const bi = Math.round((b.points.length - 1) * i / 16);
+      const first = roads.match(a.points[ai], a.points[ai + 1]);
+      const second = roads.match(b.points[bi], b.points[bi + 1]);
+      if (first && second && first.name !== second.name && ++differentRoads >= 3) return false;
+    }
   }
   return true;
 }
@@ -72,14 +93,14 @@ function named(route: LoggedRoute, finishDate?: string, joinIndex?: number): Rou
   return { ...route, name: `${direction} ${shape}`, finishDate, joinIndex };
 }
 
-export function suggestRoutes(history: LoggedRoute[], target: number): RouteSuggestion[] {
+export function suggestRoutes(history: LoggedRoute[], target: number, roads?: RoadIndex): RouteSuggestion[] {
   if (!(target > 0)) return [];
   const error = (r: LoggedRoute): number => Math.abs(r.meters - target);
   const tracks = history.map(prepare).filter((r): r is LoggedRoute => r !== null)
     .sort((a, b) => error(a) - error(b));
   const routes: LoggedRoute[] = [];
   for (const track of tracks) {
-    if (!routes.some(r => similar(r, track))) routes.push(track);
+    if (!routes.some(r => similar(r, track, roads))) routes.push(track);
   }
   const familiar: RouteSuggestion[] = [];
   const mixed: RouteSuggestion[] = [];
@@ -108,8 +129,12 @@ export function suggestRoutes(history: LoggedRoute[], target: number): RouteSugg
             || distance(a[i - 4], b[j - 4]) > 25 || distance(a[i], a[i - 4]) < 65) continue;
           const meters = prefix + (b.length - 1 - j) / scale;
           if (meters - prefix < target * 0.2 || (best && Math.abs(meters - target) >= error(best))) continue;
+          if (roads) {
+            const way = roads.match(a[i - 1], a[i]);
+            if (!way || roads.match(b[j - 1], b[j])?.id !== way.id) continue;
+          }
           const candidate = { date: first.date, meters, points: a.slice(0, i + 1).concat(b.slice(j + 1)) };
-          if (!routes.some(r => similar(candidate, r))) best = named(candidate, second.date, i);
+          if (!routes.some(r => similar(candidate, r, roads))) best = named(candidate, second.date, i);
         }
       }
       if (best) mixed.push(best);
@@ -118,8 +143,9 @@ export function suggestRoutes(history: LoggedRoute[], target: number): RouteSugg
   mixed.sort((a, b) => error(a) - error(b));
   const result = familiar.slice(0, mixed.length ? 2 : 3);
   for (const route of mixed) {
-    if (!result.some(r => similar(route, r))) result.push(route);
+    if (!result.some(r => similar(route, r, roads))) result.push(route);
     if (result.length === 3) break;
   }
+  if (roads) addDirections(result, tracks, roads);
   return result;
 }
