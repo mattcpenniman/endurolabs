@@ -18,10 +18,10 @@ const log = { weekNumber: 1, dayOfWeek: "Saturday", runId: "sat", completed: tru
 
 it("balances +0.8 once, including the executable step, and uses the baseline on corrections", () => {
   const adjusted = adjustSunday(week, [log], saturday.date)!;
-  expect(adjusted.totalMileage).toBe(13);
-  expect(adjusted.intensityDistribution.easy).toBe(13);
-  expect(adjusted.days[1]).toMatchObject({ plannedMileage: 6, workout: { id: "sun", totalDistance: 6,
-    title: "6 mi Easy Run", estimatedDuration: 48, segments: [{ distance: 6, description: "Easy run — 6 miles" }] } });
+  expect(adjusted.totalMileage).toBe(13.25);
+  expect(adjusted.intensityDistribution.easy).toBe(13.25);
+  expect(adjusted.days[1]).toMatchObject({ plannedMileage: 6.25, workout: { id: "sun", totalDistance: 6.25,
+    title: "6.25 mi Easy Run", estimatedDuration: 50, segments: [{ distance: 6.25, description: "Easy run — 6.25 miles" }] } });
   expect(adjustSunday(adjusted, [log], sunday.date)).toBeNull();
   expect(adjustSunday(adjusted, [{ ...log, actualMileage: 6 }], sunday.date)?.days[1].plannedMileage).toBe(8);
   expect(run.totalDistance).toBe(7);
@@ -30,7 +30,7 @@ it("balances +0.8 once, including the executable step, and uses the baseline on 
 it("projects the rounded Sunday change once, then uses logged Sunday mileage", () => {
   const adjusted = adjustSunday(week, [log], saturday.date)!;
   expect(sundayBalance(adjusted, [log])).toEqual({
-    varianceMileage: -0.2, varianceLabel: "Projected variance after Sunday",
+    varianceMileage: 0.05, varianceLabel: "Projected variance after Sunday",
   });
   const finished = { ...log, dayOfWeek: "Sunday", runId: "sun", actualMileage: 6.2 };
   expect(sundayBalance(adjusted, [log, finished])).toEqual({
@@ -41,6 +41,14 @@ it("projects the rounded Sunday change once, then uses logged Sunday mileage", (
   expect(sundayBalance(week, [log])).toBeNull();
   expect(sundayBalance({ ...adjusted, sundayAdjustment: "manual" }, [log])).toBeNull();
 });
+
+it.each([[7.75, 6.25], [7.74, 6.5], [6.99, 7.25], [7.01, 7]])(
+  "rounds up to a quarter without overshooting exact quarters: %s logged → %s Sunday",
+  (actualMileage, expected) => {
+    const result = adjustSunday(week, [{ ...log, actualMileage }], saturday.date) ?? week;
+    expect(result.days[1].plannedMileage).toBe(expected);
+  },
+);
 
 it("includes extra mileage up to two miles and waits for every earlier run", () => {
   const extra = { ...log, runId: "extra", isAdditionalRun: true, actualMileage: 1.2 };

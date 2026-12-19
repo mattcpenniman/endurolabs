@@ -48,7 +48,7 @@ it("checks the owned current plan and Sunday activity before resizing from store
   expect(await (await POST(request(), context)).json()).toBeNull();
   expect(await (await POST(request(), context)).json()).toBeNull();
   expect(set).not.toHaveBeenCalled();
-  expect(await (await POST(request(), context)).json()).toMatchObject({ week: { totalMileage: 13 }, peakWeeklyMileage: 13 });
+  expect(await (await POST(request(), context)).json()).toMatchObject({ week: { totalMileage: 13.25 }, peakWeeklyMileage: 13.25 });
   expect(set).toHaveBeenCalledOnce();
-  expect(set.mock.calls[0][0].planData.weeks[0].days[1].workout.totalDistance).toBe(6);
+  expect(set.mock.calls[0][0].planData.weeks[0].days[1].workout.totalDistance).toBe(6.25);
 });
