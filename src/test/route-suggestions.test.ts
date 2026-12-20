@@ -64,6 +64,20 @@ describe("route suggestions", () => {
     expect(suggestRoutes([a, b], 2000, shared)[0].name).toBe("River Trail Loop");
   });
 
+  it("ranks multiple closer combinations ahead of familiar routes and favors familiar ties", () => {
+    const sources = [1, -1].flatMap(sign => [
+      trace(`start${sign}`, [600 * sign, 0], [600 * sign, 800], [0, 800], [0, 0]),
+      trace(`finish${sign}`, [0, -400], [600 * sign, -400], [600 * sign, 400], [0, 400], [0, 0]),
+    ]);
+    const history = [...sources, east, trace("north", [0, 960], [0, 0]), trace("south", [0, -1080], [0, 0])];
+    const results = suggestRoutes(history, 2000);
+    expect(results.map(r => r.meters)).toEqual([2000, 2000, 2000]);
+    expect(results[0].date).toBe(east.date);
+    expect(results.slice(1).map(r => r.finishDate).sort()).toEqual(["finish-1", "finish1"]);
+    expect(suggestRoutes(history.filter(r => r !== east), 2010).map(r => r.meters))
+      .toEqual([2000, 2000, 1920]);
+  });
+
   it("recognizes repeat efforts despite drift, separating the return and ignoring crossings", () => {
     const roads = new RoadIndex([
       { id: 1, name: "Ocean Drive", geometry: [{ lat: 0, lon: 1 }, { lat: 0, lon: 1.01 }] },

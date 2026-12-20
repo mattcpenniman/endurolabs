@@ -4,7 +4,9 @@ Expand a future training day on your current saved plan and choose **Show sugges
 
 Names use roads and trails when available, with compass direction and route shape as the fallback. When two suggestions would have the same name, the preview adds a distinguishing road or the initial direction. Remaining ties get letter suffixes ordered by distance and midpoint.
 
-The private preview considers the 24 closest distances among your last 60 eligible runs across plans (300 m–50 km, stored samples, included in analytics). Manual logs without GPS cannot supply a map. A suggestion must be within 10% of the workout distance and within one mile. Up to three routes are shown. Repeated traces are grouped.
+The private preview considers the 24 closest distances among your last 60 eligible runs across plans (300 m–50 km, stored samples, included in analytics). Manual logs without GPS cannot supply a map. A suggestion must be within 10% of the workout distance and within one mile. Repeated traces are grouped.
+
+The preview shows up to three routes, closest to your planned distance first. All three can be new combinations. Previously run routes come first on an exact tie.
 
 New combinations use a first leg from one run and the finish of another. They must share roughly 100 m in the same direction and finish within 150 m of the start. Distances are estimates based on each leg’s share of its original recorded distance. Nearby paths can be separated by barriers, elevation or traffic. Check access and conditions before running.
 
