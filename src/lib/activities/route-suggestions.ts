@@ -133,12 +133,12 @@ export function suggestRoutes(history: LoggedRoute[], target: number, roads?: Ro
   for (const track of tracks) {
     if (!routes.some(r => similar(r, track, roads))) routes.push(track);
   }
-  const familiar: RouteSuggestion[] = [];
-  const mixed: RouteSuggestion[] = [];
+  const limit = 3;
+  const candidates: RouteSuggestion[] = [];
   const tolerance = Math.min(target * 0.1, 1609);
   for (const route of routes) {
-    if (error(route) <= tolerance) familiar.push(named(route));
-    if (familiar.length === 3) break;
+    if (error(route) <= tolerance) candidates.push(named(route));
+    if (candidates.length === limit) break;
   }
 
   // Search for a shared, same-direction stretch (~100 m), not a single crossing.
@@ -168,14 +168,15 @@ export function suggestRoutes(history: LoggedRoute[], target: number, roads?: Ro
           if (!routes.some(r => similar(candidate, r, roads))) best = named(candidate, second.date, i);
         }
       }
-      if (best) mixed.push(best);
+      if (best) candidates.push(best);
     }
   }
-  mixed.sort((a, b) => error(a) - error(b));
-  const result = familiar.slice(0, mixed.length ? 2 : 3);
-  for (const route of mixed) {
+  // Stable sort keeps previously run routes first only on equal distance errors.
+  candidates.sort((a, b) => error(a) - error(b));
+  const result: RouteSuggestion[] = [];
+  for (const route of candidates) {
     if (!result.some(r => similar(route, r, roads))) result.push(route);
-    if (result.length === 3) break;
+    if (result.length === limit) break;
   }
   if (roads) addDirections(result, tracks, roads);
   distinguish(result);
