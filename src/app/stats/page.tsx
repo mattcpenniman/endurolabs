@@ -174,7 +174,7 @@ export default function StatsPage() {
       const syncResponse = await fetch("/api/integrations/garmin/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planId: currentPlanId }),
+        body: JSON.stringify({ planId: currentPlanId, automatic: true }),
       });
       if (!syncResponse.ok) {
         const body = (await syncResponse.json().catch(() => ({}))) as { error?: string };
@@ -184,6 +184,8 @@ export default function StatsPage() {
         return;
       }
 
+      const sync = await syncResponse.json();
+      if (sync.skippedByTtl || sync.skippedBusy) return;
       const refreshed = await loadStoredData();
       if (!cancelled) {
         setStats(refreshed.data);

@@ -56,7 +56,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       detailLimit?: number;
       ttlSeconds?: number;
       force?: boolean;
+      automatic?: boolean;
     };
+    // Page loads must skip the entire import, including session refresh and
+    // detail requests. Back off remembered-login failures as well.
+    const automatic = body.automatic === true;
+    const cutoff = new Date(Date.now() - DEFAULT_TTL_SECONDS * 1000);
+    if (automatic && ((connection.lastSyncAt && connection.lastSyncAt > cutoff)
+      || (selfHealing && connection.updatedAt > cutoff))) {
+      return NextResponse.json({
+        success: true, skippedByTtl: true, synced: 0, matched: 0,
+        lastSyncAt: connection.lastSyncAt?.toISOString() ?? null,
+      });
+    }
     const planId = body.planId ?? user.currentPlanId;
     let plan: MarathonPlan | null = null;
     if (planId) {
@@ -77,12 +89,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       updatedAt: nowForLease,
     }).where(and(
       eq(garminConnections.id, connection.id),
+      // Another tab may have finished since the initial connection read.
+      automatic ? and(
+        eq(garminConnections.status, connection.status),
+        or(isNull(garminConnections.lastSyncAt), lte(garminConnections.lastSyncAt, cutoff)),
+        selfHealing ? lte(garminConnections.updatedAt, cutoff) : undefined,
+      ) : undefined,
       or(
         isNull(garminConnections.activeWorkerToken),
         lte(garminConnections.activeJobLeaseExpiresAt, nowForLease),
       ),
     )).returning();
     if (!leasedConnection) {
+      if (automatic) return NextResponse.json({ skippedBusy: true, synced: 0 });
       return NextResponse.json({ error: "Another Garmin import is already running" }, { status: 409 });
     }
     leaseAcquired = true;
