@@ -1,4 +1,4 @@
-/** Private, on-demand GPS previews for a saved future workout. */
+/** Private, on-demand GPS previews for a saved workout scheduled today or later. */
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { conn } from "@/lib/db/client";
@@ -18,8 +18,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const today = new Date().toISOString().slice(0, 10);
   const day = plan?.weeks?.flatMap(week => week.days ?? []).find(d => d.date?.slice(0, 10) === date);
   const workout = [day?.workout, day?.secondaryWorkout].find(w => w?.id === workoutId);
-  if (!date || date <= today || !workout || workout.type === "race" || !(workout.totalDistance > 0)) {
-    return NextResponse.json({ error: "Future workout not found" }, { status: 404 });
+  if (!date || date < today || !workout || workout.type === "race" || !(workout.totalDistance > 0)) {
+    return NextResponse.json({ error: "Workout not found" }, { status: 404 });
   }
 
   const target = workout.totalDistance * METERS_PER_MILE;

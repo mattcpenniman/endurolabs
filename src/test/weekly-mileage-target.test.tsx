@@ -18,8 +18,8 @@ const week: WeeklyPlan = {
   })),
 };
 
-function render(sundayAdjustment: WeeklyPlan["sundayAdjustment"]): string {
-  return renderToStaticMarkup(<WeeklyPlanCard planId="preview" week={{ ...week, sundayAdjustment }}
+function render(sundayAdjustment: WeeklyPlan["sundayAdjustment"], isCurrentPlan = false): string {
+  return renderToStaticMarkup(<WeeklyPlanCard planId={isCurrentPlan ? "current" : "preview"} isCurrentPlan={isCurrentPlan} week={{ ...week, sundayAdjustment }}
     isExpanded onToggle={vi.fn()} dailyLogs={[]} onDailyLogSaved={vi.fn()}
     intensityTargetPercents={{ marathon: 0, threshold: 0, vo2: 0 }}
     onIntensityTargetChange={vi.fn()} onMileageChange={vi.fn()} />);
@@ -36,4 +36,17 @@ it("shows 64 in the header and editor while retaining the 6.25 mi Sunday workout
 it("honors manual edits and ignores stale Sunday references", () => {
   expect(render("manual")).toContain("63.25 mi total");
   expect(render({ workoutId: "old", originalMiles: 7 })).toContain("63.25 mi total");
+});
+
+it("offers routes for today and later but not past runs or previews", () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
+    expect(render(undefined)).not.toContain("Show suggested routes");
+    expect(render(undefined, true).match(/Show suggested routes/g)).toHaveLength(2);
+    vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    expect(render(undefined, true).match(/Show suggested routes/g)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

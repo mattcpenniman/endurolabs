@@ -20,7 +20,7 @@ const request = (id = "current", date = future, workoutId = "pm") =>
 beforeEach(() => {
   vi.clearAllMocks();
   auth.mockResolvedValue({ id: "runner", currentPlanId: "current" });
-  plan.mockResolvedValue({ weeks: [{ days: [future, "2000-01-01"].map(date => ({
+  plan.mockResolvedValue({ weeks: [{ days: [future, "2026-12-20", "2000-01-01"].map(date => ({
     date, workout: { id: "am", type: "race", totalDistance: 10 },
     secondaryWorkout: { id: "pm", type: "easy", totalDistance: 5 },
   })) }] });
@@ -67,4 +67,17 @@ it("requires explicit lookup, falls back on failure, and keeps sample timings pr
   expect(result.name).toBe("Park Trail Out-and-back");
   expect(result.steps[0].efforts[0].secondsPerKm).toBeCloseTo(320);
   expect(result.points[0]).not.toHaveProperty("elapsedSeconds");
+});
+
+it("allows today's second run until the plan day ends", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2026-12-20T23:59:59Z"));
+    expect((await request("current", "2026-12-20")).status).toBe(200);
+    vi.setSystemTime(new Date("2026-12-21T00:00:00Z"));
+    expect((await request("current", "2026-12-20")).status).toBe(404);
+    expect(query).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
