@@ -1423,7 +1423,7 @@ function WeekContent({
                                   {Math.floor(entry.workout.estimatedDuration / 60)}h {entry.workout.estimatedDuration % 60}min
                                 </p>
                                 {renderWorkoutSegments(entry.workout, units)}
-                                {isCurrentPlan && day.date && toDateKey(day.date) > todayStr &&
+                                {isCurrentPlan && day.date && toDateKey(day.date) >= todayStr &&
                                   entry.workout.type !== "race" && entry.workout.totalDistance > 0 &&
                                   !syncedActivity && !entry.log?.completed && editingRunId !== entry.runId && (
                                   <SuggestedRoutes key={`${planId}:${day.date}:${entry.workout.id}:${entry.workout.totalDistance}`}
